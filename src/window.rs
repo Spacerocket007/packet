@@ -1954,8 +1954,10 @@ impl Window {
     fn bottom_bar_status_indicator_ui_update(&self, is_visible: bool) {
         let imp = self.imp();
 
-        let network_state = imp.network_state.get();
         let bluetooth_state = imp.bluetooth_state.get();
+        // With transfers over Bluetooth and direct Wi-Fi, no network is needed.
+        let network_state = imp.network_state.get()
+            || (bluetooth_state && imp.settings.boolean("offline-transfers"));
 
         if network_state && bluetooth_state {
             if is_visible {
