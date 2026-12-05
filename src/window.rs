@@ -1799,6 +1799,7 @@ impl Window {
                         .filter_map(|(pos, it)| it.ok().and_then(|it| Some((pos, it))))
                         .filter(|(_, it)| match it.transfer_state() {
                             TransferState::Queued
+                            | TransferState::Connecting
                             | TransferState::RequestedForConsent
                             | TransferState::OngoingTransfer => false,
                             TransferState::AwaitingConsentOrIdle

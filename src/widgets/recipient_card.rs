@@ -87,12 +87,17 @@ fn emit_send_request(win: &Window, model_item: &SendRequestState) {
         .iter::<SendRequestState>()
         .filter_map(|it| it.ok())
         .find(|it| match it.transfer_state() {
-            TransferState::RequestedForConsent | TransferState::OngoingTransfer => true,
+            TransferState::Connecting
+            | TransferState::RequestedForConsent
+            | TransferState::OngoingTransfer => true,
             _ => false,
         })
         .is_some();
     if will_be_queued {
         model_item.set_transfer_state(TransferState::Queued);
+    } else {
+        // Shown until the device answers, so a tap visibly did something
+        model_item.set_transfer_state(TransferState::Connecting);
     }
 
     tokio_runtime().spawn(clone!(
@@ -261,6 +266,11 @@ pub fn create_recipient_card(
                 result_label.set_label(&gettext("Queued"));
                 result_label.set_css_classes(&[]);
             };
+            if model_item.transfer_state() == TransferState::Connecting {
+                result_label.set_visible(true);
+                result_label.set_label(&gettext("Connecting…"));
+                result_label.set_css_classes(&["accent"]);
+            };
 
             // Prevent exiting the recipients view until all transfers
             // are settled
@@ -270,6 +280,7 @@ pub fn create_recipient_card(
                 .filter_map(|it| it.ok())
                 .find(|it| match it.transfer_state() {
                     TransferState::Queued
+                    | TransferState::Connecting
                     | TransferState::RequestedForConsent
                     | TransferState::OngoingTransfer => true,
                     TransferState::AwaitingConsentOrIdle

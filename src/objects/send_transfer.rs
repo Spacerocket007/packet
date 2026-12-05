@@ -102,6 +102,8 @@ impl ChannelMessage {
 #[boxed_type(name = "TransferStateBoxed")]
 pub enum TransferState {
     Queued,
+    // Tapped, reaching the device (over Bluetooth LE this takes a few seconds)
+    Connecting,
     #[default]
     AwaitingConsentOrIdle,
     RequestedForConsent,
