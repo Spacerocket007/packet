@@ -372,6 +372,13 @@ impl DataTransferEta {
         self.est.reset(now);
     }
 
+    /// Whether there is enough data for eta_fmt to give a time.
+    pub fn eta_known(&self) -> bool {
+        self.total_len > 0
+            && (self.est.prev_steps >= self.total_len as u64
+                || self.est.steps_per_second(Instant::now()) > 0.0)
+    }
+
     pub fn eta_fmt(&self) -> String {
         if self.total_len == 0 {
             return HumanReadable(f64::NAN).to_string();

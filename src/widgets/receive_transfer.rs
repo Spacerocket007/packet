@@ -480,13 +480,21 @@ pub fn present_receive_transfer_ui(
                 }
                 TransferState::ReceivingFiles => {
                     if !event_msg.is_text_type() {
+                        let link = client_msg.metadata.as_ref().and_then(|m| m.link);
+                        let acked = client_msg.metadata.as_ref().map_or(0, |m| m.ack_bytes);
                         let eta_text = {
                             if let Some(meta) = &client_msg.metadata {
-                                receive_state
-                                    .imp()
-                                    .eta
-                                    .borrow_mut()
-                                    .step_with(meta.ack_bytes);
+                                if meta.ack_bytes == 0 {
+                                    // Still waiting for the link: don't let the
+                                    // wait count against the transfer speed.
+                                    receive_state.imp().eta.borrow_mut().reset_with(None);
+                                } else {
+                                    receive_state
+                                        .imp()
+                                        .eta
+                                        .borrow_mut()
+                                        .step_with(meta.ack_bytes);
+                                }
 
                                 if meta.total_bytes > 0 {
                                     progress_bar.set_fraction(
@@ -509,7 +517,8 @@ pub fn present_receive_transfer_ui(
                             )
                             .unwrap_or_else(|_| "badly formatted locale string".into())
                         };
-                        eta_label.set_label(&eta_text);
+                        let eta_known = receive_state.imp().eta.borrow().eta_known();
+                        eta_label.set_label(&link_status_text(link, acked, eta_known, &eta_text));
                     }
                 }
                 TransferState::SendingFiles => {}
@@ -827,4 +836,57 @@ pub fn present_receive_transfer_ui(
         }
     ));
     receive_state.notify_event();
+}
+
+/// What the progress dialog says under the bar: what the connection is doing
+/// while there is nothing to time yet, then the time left and how the file
+/// is coming in.
+fn link_status_text(
+    link: Option<rqs_lib::TransferLink>,
+    acked: u64,
+    eta_known: bool,
+    eta_text: &str,
+) -> String {
+    use rqs_lib::TransferLink;
+
+    let band = |mhz: i32| {
+        if mhz >= 5925 {
+            gettext("6 GHz")
+        } else if mhz >= 4900 {
+            gettext("5 GHz")
+        } else {
+            gettext("2.4 GHz")
+        }
+    };
+    let waiting = match link {
+        Some(TransferLink::PreparingWifi) => Some(gettext("Setting up a direct Wi-Fi connection…")),
+        Some(TransferLink::WaitingForPhone) => {
+            Some(gettext("Waiting for the phone to join the direct Wi-Fi…"))
+        }
+        Some(TransferLink::SwitchingToWifi) => {
+            Some(gettext("Phone joined, switching from Bluetooth to Wi-Fi…"))
+        }
+        _ => None,
+    };
+    if acked == 0 {
+        if let Some(text) = waiting {
+            return text;
+        }
+    }
+    let via = match link {
+        Some(TransferLink::DirectWifi { mhz }) => {
+            Some(formatx!(gettext("Direct Wi-Fi, {}"), band(mhz)).unwrap_or_default())
+        }
+        Some(TransferLink::Bluetooth) => Some(gettext("Over Bluetooth, this is slow")),
+        Some(TransferLink::WifiFailed) => {
+            Some(gettext("Direct Wi-Fi didn’t work, using Bluetooth (slow)"))
+        }
+        _ => waiting,
+    };
+    match (eta_known, via) {
+        (true, Some(via)) => format!("{eta_text} · {via}"),
+        (true, None) => eta_text.to_string(),
+        (false, Some(via)) => via,
+        (false, None) => gettext("Starting…"),
+    }
 }

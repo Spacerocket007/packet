@@ -497,7 +497,11 @@ impl Window {
             .bind("auto-start", &imp.auto_start_switch.get(), "active")
             .build();
         imp.settings
-            .bind("offline-transfers", &imp.offline_transfers_switch.get(), "active")
+            .bind(
+                "offline-transfers",
+                &imp.offline_transfers_switch.get(),
+                "active",
+            )
             .build();
         imp.settings
             .bind(
@@ -507,14 +511,26 @@ impl Window {
             )
             .build();
         imp.settings
-            .bind("offline-transfers", &imp.keep_wifi_switch.get(), "sensitive")
+            .bind(
+                "offline-transfers",
+                &imp.keep_wifi_switch.get(),
+                "sensitive",
+            )
             .get_only()
             .build();
         imp.settings
-            .bind("prefer-direct-wifi", &imp.prefer_direct_switch.get(), "active")
+            .bind(
+                "prefer-direct-wifi",
+                &imp.prefer_direct_switch.get(),
+                "active",
+            )
             .build();
         imp.settings
-            .bind("offline-transfers", &imp.prefer_direct_switch.get(), "sensitive")
+            .bind(
+                "offline-transfers",
+                &imp.prefer_direct_switch.get(),
+                "sensitive",
+            )
             .get_only()
             .build();
         imp.settings.connect_changed(
@@ -523,7 +539,10 @@ impl Window {
                 #[weak(rename_to = this)]
                 self,
                 move |settings, key| {
-                    tracing::info!(enabled = settings.boolean(key), "Setting direct Wi-Fi preference");
+                    tracing::info!(
+                        enabled = settings.boolean(key),
+                        "Setting direct Wi-Fi preference"
+                    );
                     this.restart_rqs_service();
                 }
             ),
@@ -534,21 +553,22 @@ impl Window {
                 #[weak(rename_to = this)]
                 self,
                 move |settings, key| {
-                    tracing::info!(enabled = settings.boolean(key), "Setting transfers without a shared network");
+                    tracing::info!(
+                        enabled = settings.boolean(key),
+                        "Setting transfers without a shared network"
+                    );
                     this.update_fast_transfer_setup_row();
                     this.restart_rqs_service();
                 }
             ),
         );
-        imp.settings.connect_changed(
-            Some("keep-wifi-during-transfers"),
-            |settings, _| {
+        imp.settings
+            .connect_changed(Some("keep-wifi-during-transfers"), |settings, _| {
                 rqs_lib::set_offline_transfers(
                     settings.boolean("offline-transfers"),
                     settings.boolean("keep-wifi-during-transfers"),
                 );
-            },
-        );
+            });
         imp.fast_transfer_setup_button.connect_clicked(clone!(
             #[weak(rename_to = this)]
             self,

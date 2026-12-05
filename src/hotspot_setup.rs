@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 
 use crate::config;
 
@@ -53,9 +53,16 @@ pub async fn run() -> anyhow::Result<()> {
             let dir = if in_flatpak() {
                 let runtime = std::env::var("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR")?;
                 let app_id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| config::APP_ID.into());
-                let dir = PathBuf::from(runtime).join("app").join(app_id).join("hotspot-setup");
+                let dir = PathBuf::from(runtime)
+                    .join("app")
+                    .join(app_id)
+                    .join("hotspot-setup");
                 std::fs::create_dir_all(&dir)?;
-                for name in ["packet-hotspot", "setup-root.sh", "io.github.nozwock.Packet.hotspot.policy"] {
+                for name in [
+                    "packet-hotspot",
+                    "setup-root.sh",
+                    "io.github.nozwock.Packet.hotspot.policy",
+                ] {
                     std::fs::copy(src.join(name), dir.join(name))
                         .with_context(|| format!("copying {name}"))?;
                 }
