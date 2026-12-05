@@ -2346,7 +2346,7 @@ impl Window {
             .build();
 
         let badge = gtk::Image::builder()
-            .icon_name("document-send-symbolic")
+            .icon_name("packet-send-symbolic")
             .pixel_size(32)
             .halign(gtk::Align::Start)
             .css_classes(["setup-badge"])
