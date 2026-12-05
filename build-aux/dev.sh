@@ -38,7 +38,7 @@ build)
         rm -rf _build
         sdk_build meson setup "$PWD/_build" "$PWD" --prefix=/app -Dprofile=development
     fi
-    nice -n 19 sdk_build ninja -C "$PWD/_build" install
+    sdk_build nice -n 19 ninja -C "$PWD/_build" install
     ;;
 run)
     shift
