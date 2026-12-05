@@ -625,7 +625,7 @@ Adw.Dialog select_recipients_dialog {
                                     }
 
                                     Label {
-                                        label: _("Bluetooth on, within a few metres");
+                                        label: _("Bluetooth on, within a few metres. No pairing needed");
                                         xalign: 0;
                                         wrap: true;
                                     }
@@ -692,7 +692,7 @@ Adw.PreferencesDialog preferences_dialog {
 
         Adw.PreferencesGroup {
             title: _("Without a Shared Network");
-            description: _("Phones find this device over Bluetooth, then establish a direct Wi-Fi connection for the files");
+            description: _("No pairing or shared Wi-Fi needed. Phones find this device over Bluetooth, then establish a direct Wi-Fi connection for the files");
 
             Adw.SwitchRow offline_transfers_switch {
                 title: _("Direct Connection");
