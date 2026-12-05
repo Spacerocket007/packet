@@ -546,6 +546,87 @@ Adw.Dialog select_recipients_dialog {
                                 justify: center;
                                 label: _("Looking for devices…");
                             }
+
+                            Label {
+                                justify: center;
+                                wrap: true;
+                                label: _("On the phone you want to send to:");
+
+                                styles [
+                                    "dimmed",
+                                ]
+                            }
+
+                            Box {
+                                orientation: vertical;
+                                spacing: 8;
+
+                                Box {
+                                    spacing: 12;
+
+                                    styles [
+                                        "hint-row",
+                                    ]
+
+                                    Image {
+                                        icon-name: "phone-symbolic";
+
+                                        styles [
+                                            "accent",
+                                        ]
+                                    }
+
+                                    Label {
+                                        label: _("Unlock it and keep the screen on");
+                                        xalign: 0;
+                                        wrap: true;
+                                    }
+                                }
+
+                                Box {
+                                    spacing: 12;
+
+                                    styles [
+                                        "hint-row",
+                                    ]
+
+                                    Image {
+                                        icon-name: "view-reveal-symbolic";
+
+                                        styles [
+                                            "accent",
+                                        ]
+                                    }
+
+                                    Label {
+                                        label: _("Quick Share visibility: Everyone");
+                                        xalign: 0;
+                                        wrap: true;
+                                    }
+                                }
+
+                                Box {
+                                    spacing: 12;
+
+                                    styles [
+                                        "hint-row",
+                                    ]
+
+                                    Image {
+                                        icon-name: "bluetooth-active-symbolic";
+
+                                        styles [
+                                            "accent",
+                                        ]
+                                    }
+
+                                    Label {
+                                        label: _("Bluetooth on, within a few metres");
+                                        xalign: 0;
+                                        wrap: true;
+                                    }
+                                }
+                            }
                         }
 
                         LinkButton recipients_help_button {

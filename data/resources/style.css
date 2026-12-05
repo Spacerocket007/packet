@@ -67,3 +67,40 @@ button.suggested-action:backdrop {
 button.suggested-action:hover {
   background-color: color-mix(in srgb, var(--accent-bg-color) 88%, white);
 }
+
+/* Tips while nothing is found yet */
+.hint-row {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: alpha(var(--window-fg-color), 0.05);
+}
+
+/* First-start setup */
+.setup-badge {
+  padding: 14px;
+  border-radius: 18px;
+  color: var(--accent-bg-color);
+  background: alpha(var(--accent-bg-color), 0.14);
+}
+
+.setup-step {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: alpha(var(--window-fg-color), 0.05);
+}
+
+.step-mark {
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 13px;
+  font-weight: 700;
+}
+
+.step-mark.done {
+  background: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+.step-mark.todo {
+  background: alpha(var(--window-fg-color), 0.12);
+}

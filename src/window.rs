@@ -2331,57 +2331,174 @@ impl Window {
     /// Explains the one-time setup and why it asks for the password, then
     /// runs it. `toast_widget` decides where the result toast shows.
     fn present_fast_transfer_setup_dialog(&self, toast_widget: &gtk::Widget) {
-        let dialog = adw::AlertDialog::builder()
-            .heading(&gettext("Set Up Fast Transfers?"))
-            .body(&gettext(
-                "Receive files from your phone without being on the same Wi-Fi, \
-                over a direct Wi-Fi link, like AirDrop.\n\n\
-                This needs your password once, to install the small system \
-                tool that turns on that link. You won't be asked again.",
-            ))
-            .default_response("setup")
-            .close_response("later")
+        let dialog = adw::Dialog::builder()
+            .title(&gettext("Set Up Fast Transfers"))
+            .content_width(380)
             .build();
-        dialog.add_response("later", &gettext("Not Now"));
-        dialog.add_response("setup", &gettext("Set Up"));
-        dialog.set_response_appearance("setup", adw::ResponseAppearance::Suggested);
+
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(10)
+            .margin_top(12)
+            .margin_bottom(24)
+            .margin_start(24)
+            .margin_end(24)
+            .build();
+
+        let badge = gtk::Image::builder()
+            .icon_name("document-send-symbolic")
+            .pixel_size(32)
+            .halign(gtk::Align::Start)
+            .css_classes(["setup-badge"])
+            .build();
+        content.append(&badge);
+        content.append(
+            &gtk::Label::builder()
+                .label(&gettext("Send files to phones nearby"))
+                .halign(gtk::Align::Start)
+                .wrap(true)
+                .css_classes(["title-2"])
+                .build(),
+        );
+        content.append(
+            &gtk::Label::builder()
+                .label(&gettext(
+                    "No pairing and no shared Wi-Fi. Packet finds the phone over \
+                    Bluetooth, then moves the files over a direct Wi-Fi link.",
+                ))
+                .halign(gtk::Align::Start)
+                .xalign(0.0)
+                .wrap(true)
+                .css_classes(["dimmed"])
+                .build(),
+        );
+
+        let step = |mark: &str, done: bool, title: String, caption: String| {
+            let row = gtk::Box::builder()
+                .spacing(12)
+                .css_classes(["setup-step"])
+                .build();
+            let mark_label = gtk::Label::builder()
+                .label(mark)
+                .valign(gtk::Align::Start)
+                .css_classes(if done {
+                    ["step-mark", "done"]
+                } else {
+                    ["step-mark", "todo"]
+                })
+                .build();
+            row.append(&mark_label);
+            let text = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(2)
+                .build();
+            text.append(
+                &gtk::Label::builder()
+                    .label(&title)
+                    .halign(gtk::Align::Start)
+                    .css_classes(["heading"])
+                    .build(),
+            );
+            text.append(
+                &gtk::Label::builder()
+                    .label(&caption)
+                    .halign(gtk::Align::Start)
+                    .xalign(0.0)
+                    .wrap(true)
+                    .css_classes(["caption", "dimmed"])
+                    .build(),
+            );
+            row.append(&text);
+            row
+        };
+        let steps = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .margin_top(10)
+            .build();
+        steps.append(&step(
+            "✓",
+            true,
+            gettext("Bluetooth is on"),
+            gettext("Used to find devices and check the code."),
+        ));
+        steps.append(&step(
+            "2",
+            false,
+            gettext("Allow fast transfers"),
+            gettext(
+                "Packet needs your password once, to install the small tool that \
+                starts its own Wi-Fi link. You won’t be asked again.",
+            ),
+        ));
+        steps.append(&step(
+            "3",
+            false,
+            gettext("On your phone"),
+            gettext("Quick Share visibility set to Everyone, screen on."),
+        ));
+        content.append(&steps);
+
+        let setup_button = gtk::Button::builder()
+            .label(&gettext("Set Up Fast Transfers"))
+            .margin_top(14)
+            .height_request(44)
+            .css_classes(["suggested-action", "pill"])
+            .build();
+        let later_button = gtk::Button::builder()
+            .label(&gettext("Not Now"))
+            .css_classes(["flat"])
+            .build();
+        content.append(&setup_button);
+        content.append(&later_button);
+
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&adw::HeaderBar::builder().show_title(false).build());
+        toolbar.set_content(Some(&content));
+        dialog.set_child(Some(&toolbar));
+        dialog.set_default_widget(Some(&setup_button));
+
+        later_button.connect_clicked(clone!(
+            #[weak]
+            dialog,
+            move |_| {
+                dialog.close();
+            }
+        ));
 
         let parent = toast_widget.clone();
         let toast_widget = toast_widget.clone();
-        dialog.connect_response(
-            None,
-            clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |_, response| {
-                    if response != "setup" {
-                        return;
+        setup_button.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[weak]
+            dialog,
+            move |_| {
+                dialog.close();
+                let imp = this.imp();
+                imp.fast_transfer_setup_button.set_sensitive(false);
+                let toast_widget = toast_widget.clone();
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    this,
+                    async move {
+                        let title = match crate::hotspot_setup::run().await {
+                            Ok(()) => {
+                                tracing::info!("Hotspot helper installed");
+                                gettext("Fast transfers are ready")
+                            }
+                            Err(err) => {
+                                tracing::error!(%err, "Hotspot helper setup failed");
+                                gettext("Setup didn't finish. You can retry it in Preferences.")
+                            }
+                        };
+                        add_toast(&toast_widget, adw::Toast::new(&title));
+                        this.imp().fast_transfer_setup_button.set_sensitive(true);
+                        this.update_fast_transfer_setup_row();
                     }
-                    let imp = this.imp();
-                    imp.fast_transfer_setup_button.set_sensitive(false);
-                    let toast_widget = toast_widget.clone();
-                    glib::spawn_future_local(clone!(
-                        #[weak]
-                        this,
-                        async move {
-                            let title = match crate::hotspot_setup::run().await {
-                                Ok(()) => {
-                                    tracing::info!("Hotspot helper installed");
-                                    gettext("Fast transfers are ready")
-                                }
-                                Err(err) => {
-                                    tracing::error!(%err, "Hotspot helper setup failed");
-                                    gettext("Setup didn't finish. You can retry it in Preferences.")
-                                }
-                            };
-                            add_toast(&toast_widget, adw::Toast::new(&title));
-                            this.imp().fast_transfer_setup_button.set_sensitive(true);
-                            this.update_fast_transfer_setup_row();
-                        }
-                    ));
-                }
-            ),
-        );
+                ));
+            }
+        ));
         dialog.present(Some(&parent));
     }
 
