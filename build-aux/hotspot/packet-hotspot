@@ -1,0 +1,80 @@
+#!/bin/bash
+# packet-hotspot: a Wi-Fi hotspot for Packet's fast transfers, on a second
+# virtual interface (pkt0) so the normal Wi-Fi connection stays up.
+#
+# Run as root through pkexec (see io.github.nozwock.Packet.hotspot.policy):
+#   packet-hotspot start SSID PASSWORD   prints "iface=pkt0 freq=MHz gateway=IP"
+#   packet-hotspot stop
+#
+# Most Wi-Fi cards (e.g. Intel AX2xx) can run a hotspot next to a normal
+# connection only on the same channel, so the hotspot follows the channel of
+# the normal connection. Without one it uses 5 GHz.
+set -u
+IF=pkt0
+RUN=/run/packet-hotspot
+GW=10.42.99.1
+
+main_wifi() {
+    for d in /sys/class/net/*; do
+        n=${d##*/}
+        [ -d "$d/wireless" ] && [[ $n != pkt* && $n != p2p-* ]] && { echo "$n"; return; }
+    done
+}
+
+stop() {
+    for p in hostapd dnsmasq; do
+        [ -f "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
+        rm -f "$RUN/$p.pid"
+    done
+    ip addr flush dev "$IF" 2>/dev/null
+    ip link set "$IF" down 2>/dev/null
+}
+
+case "${1:-}" in
+start)
+    ssid=${2:-} pass=${3:-}
+    if ! [[ $ssid =~ ^[A-Za-z0-9-]{1,32}$ && $pass =~ ^[A-Za-z0-9]{8,63}$ ]]; then
+        echo "invalid SSID or password" >&2; exit 2
+    fi
+    command -v hostapd >/dev/null || { echo "hostapd is not installed" >&2; exit 1; }
+    mkdir -p "$RUN"; chmod 700 "$RUN"
+    stop
+    W=$(main_wifi)
+    [ -n "$W" ] || { echo "no Wi-Fi interface" >&2; exit 1; }
+
+    if [ ! -e "/sys/class/net/$IF" ]; then
+        phy=$(cat "/sys/class/net/$W/phy80211/name")
+        mac=$(cat "/sys/class/net/$W/address")
+        iw phy "$phy" interface add "$IF" type __ap addr "06:${mac#*:}" || exit 1
+    fi
+    nmcli device set "$IF" managed no 2>/dev/null
+    ip link set "$IF" down
+    iw dev "$IF" set type __ap
+
+    f=$(iw dev "$W" link | awk '/freq:/ {print int($2)}')
+    if [ -n "$f" ]; then list=$f; else list="5745 5180 2437"; fi
+    ok=
+    for f in $list; do
+        if [ "$f" -ge 5000 ]; then mode=a; ch=$(( (f - 5000) / 5 )); ac=1
+        else mode=g; ch=$(( (f - 2407) / 5 )); ac=0; fi
+        umask 077
+        printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nieee80211ac=%s\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n' \
+            "$IF" "$ssid" "$mode" "$ch" "$ac" "$pass" > "$RUN/hostapd.conf"
+        if hostapd -B -P "$RUN/hostapd.pid" "$RUN/hostapd.conf" > "$RUN/hostapd.log" 2>&1; then
+            ok=1; break
+        fi
+    done
+    [ -n "$ok" ] || { grep -m3 -iE "fail|could not" "$RUN/hostapd.log" >&2; stop; exit 1; }
+
+    ip addr add "$GW/24" dev "$IF"
+    dnsmasq --interface="$IF" --bind-interfaces --except-interface=lo --port=0 --no-resolv \
+        --dhcp-range=10.42.99.10,10.42.99.50,1h --pid-file="$RUN/dnsmasq.pid" || { stop; exit 1; }
+    echo "iface=$IF freq=$f gateway=$GW"
+    ;;
+stop)
+    stop
+    ;;
+*)
+    echo "usage: packet-hotspot start SSID PASSWORD | stop" >&2; exit 2
+    ;;
+esac

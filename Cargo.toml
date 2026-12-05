@@ -12,7 +12,7 @@ gtk = { version = "0.11", package = "gtk4", features = ["v4_22"] }
 adw = { version = "0.9", package = "libadwaita", features = ["v1_9"] }
 tracing = "0.1.37"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-rqs_lib = { git = "https://github.com/Spacerocket007/rquickshare.git", rev = "30b91766cf3e74b9f0c70bd7639be640f56beda1", default-features = false, features = [
+rqs_lib = { git = "https://github.com/Spacerocket007/rquickshare.git", rev = "66617485b725c1049970a6326b8c789d1a988406", default-features = false, features = [
     "experimental",
 ] }
 better_default = "1.0.5"
