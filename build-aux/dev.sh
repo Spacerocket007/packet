@@ -14,6 +14,17 @@ cd "$(dirname "$0")/.."
 MANIFEST=build-aux/io.github.nozwock.Packet.Devel.json
 APPDIR=.flatpak-dev/app
 
+# Build commands run in the SDK with the source folder mounted and as the
+# working directory (flatpak-builder --run does not mount it).
+sdk_build() {
+    flatpak build --with-appdir --allow=devel --share=network \
+        --filesystem="$PWD" --build-dir="$PWD" \
+        --env=PATH=/app/bin:/usr/bin:/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin \
+        --env=CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse \
+        --env=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang \
+        --env=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-Clink-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold \
+        "$APPDIR" "$@"
+}
 sdk_run() { flatpak-builder --run "$APPDIR" "$MANIFEST" "$@"; }
 
 case "${1:-build}" in
@@ -24,9 +35,10 @@ build)
             --state-dir=.flatpak-dev/state --stop-at=packet "$APPDIR" "$MANIFEST"
     fi
     if [ ! -f _build/build.ninja ]; then
-        sdk_run meson setup _build --prefix=/app -Dprofile=development
+        rm -rf _build
+        sdk_build meson setup "$PWD/_build" "$PWD" --prefix=/app -Dprofile=development
     fi
-    nice -n 19 flatpak-builder --run "$APPDIR" "$MANIFEST" ninja -C _build install
+    nice -n 19 sdk_build ninja -C "$PWD/_build" install
     ;;
 run)
     shift
