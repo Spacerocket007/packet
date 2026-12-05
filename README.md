@@ -1,4 +1,4 @@
-# <img src="data/icons/io.github.nozwock.Packet.svg" /> Packet
+# Packet
 
 Quick Share for Linux: send and receive files with Android phones, no shared Wi-Fi needed.
 
