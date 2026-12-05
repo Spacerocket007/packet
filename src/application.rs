@@ -184,7 +184,7 @@ impl Application {
         // Ctrl+C in a terminal, or the session ending: quit the normal way,
         // so the Bluetooth name and Wi-Fi are put back before exiting.
         for signum in [2 /* SIGINT */, 15 /* SIGTERM */] {
-            glib::unix_signal_add_local(
+            glib::source::unix_signal_add_local(
                 signum,
                 clone!(
                     #[weak(rename_to = app)]
