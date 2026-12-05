@@ -1,0 +1,125 @@
+//! Talks to the running Packet app over D-Bus. Packet does the sending; the
+//! applet only shows what Packet reports and passes on what the user picks.
+
+use tokio::sync::OnceCell;
+use zbus::Connection;
+
+/// Where Packet answers: the development build first, then a release build.
+const TARGETS: [(&str, &str); 2] = [
+    (
+        "io.github.nozwock.Packet.Devel.Api",
+        "/io/github/nozwock/Packet/Devel",
+    ),
+    ("io.github.nozwock.Packet.Api", "/io/github/nozwock/Packet"),
+];
+const INTERFACE: &str = "io.github.nozwock.Packet1";
+
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    /// Packet is running and answered.
+    pub running: bool,
+    pub device_name: String,
+    pub visible: bool,
+    /// (id, name)
+    pub nearby: Vec<(String, String)>,
+    /// (id, what's happening, progress 0..1, finished)
+    pub transfers: Vec<(String, String, f64, bool)>,
+}
+
+type State = (
+    String,
+    bool,
+    Vec<(String, String)>,
+    Vec<(String, String, f64, bool)>,
+);
+
+static CONNECTION: OnceCell<Connection> = OnceCell::const_new();
+
+async fn connection() -> zbus::Result<&'static Connection> {
+    CONNECTION.get_or_try_init(Connection::session).await
+}
+
+/// The first Packet that is running, if any.
+async fn running_target() -> Option<(&'static str, &'static str)> {
+    let conn = connection().await.ok()?;
+    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
+    for (name, path) in TARGETS {
+        let Ok(bus_name) = zbus::names::BusName::try_from(name) else {
+            continue;
+        };
+        if dbus.name_has_owner(bus_name).await.unwrap_or(false) {
+            return Some((name, path));
+        }
+    }
+    None
+}
+
+async fn proxy(name: &'static str, path: &'static str) -> zbus::Result<zbus::Proxy<'static>> {
+    let conn = connection().await?;
+    zbus::Proxy::new(conn, name, path, INTERFACE).await
+}
+
+pub async fn snapshot() -> Snapshot {
+    let Some((name, path)) = running_target().await else {
+        return Snapshot::default();
+    };
+    let Ok(p) = proxy(name, path).await else {
+        return Snapshot::default();
+    };
+    match p.call::<_, _, State>("State", &()).await {
+        Ok((device_name, visible, nearby, transfers)) => Snapshot {
+            running: true,
+            device_name,
+            visible,
+            nearby,
+            transfers,
+        },
+        Err(_) => Snapshot::default(),
+    }
+}
+
+/// Calls a method on the running Packet. When none runs, "ShowWindow"
+/// starts it (D-Bus activation) and the rest are dropped.
+async fn call<B>(method: &'static str, body: &B)
+where
+    B: serde::ser::Serialize + zbus::zvariant::DynamicType,
+{
+    let target = match running_target().await {
+        Some(t) => t,
+        None if method == "ShowWindow" => TARGETS[0],
+        None => return,
+    };
+    if let Ok(p) = proxy(target.0, target.1).await {
+        let result = p.call::<_, _, ()>(method, body).await;
+        // No development build installed: try the release one.
+        if result.is_err() && method == "ShowWindow" && target == TARGETS[0] {
+            if let Ok(p) = proxy(TARGETS[1].0, TARGETS[1].1).await {
+                let _ = p.call::<_, _, ()>(method, body).await;
+            }
+        }
+    }
+}
+
+pub async fn show_window() {
+    call("ShowWindow", &()).await;
+}
+
+pub async fn send_files(id: String) {
+    call("SendFiles", &(id,)).await;
+}
+
+pub async fn send_text(id: String) {
+    call("SendText", &(id,)).await;
+}
+
+pub async fn cancel(id: String) {
+    call("Cancel", &(id,)).await;
+}
+
+pub async fn search(on: bool) {
+    call("Search", &(on,)).await;
+}
+
+pub async fn set_visible(on: bool) {
+    call("SetVisible", &(on,)).await;
+}

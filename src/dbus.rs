@@ -70,6 +70,28 @@ impl Packet {
         self.transfers.clone()
     }
 
+    /// Everything the applet shows, in one call: device name, visibility,
+    /// nearby devices, sends.
+    pub async fn state(
+        &self,
+    ) -> (
+        String,
+        bool,
+        Vec<(String, String)>,
+        Vec<(String, String, f64, bool)>,
+    ) {
+        (
+            self.device_name.clone(),
+            self.visibility,
+            self.nearby.clone(),
+            self.transfers.clone(),
+        )
+    }
+
+    pub async fn set_visible(&mut self, visibility: bool) {
+        self.set_device_visibility(visibility).await;
+    }
+
     pub async fn show_window(&self) {
         self.command(ApiCommand::ShowWindow).await;
     }

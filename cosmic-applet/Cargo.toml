@@ -1,0 +1,19 @@
+[package]
+name = "cosmic-applet-packet"
+version = "0.1.0"
+edition = "2024"
+description = "Packet in the COSMIC panel: nearby devices and sending, in a dropdown"
+license = "GPL-3.0-or-later"
+
+# Its own workspace: built separately from Packet (on the host, for the panel).
+[workspace]
+
+[dependencies]
+tokio = { version = "1", features = ["sync"] }
+serde = "1"
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic"
+default-features = false
+features = ["applet", "tokio", "wayland"]

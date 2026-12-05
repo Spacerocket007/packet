@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Packet
+Comment=Send files to devices nearby
+Type=Application
+Exec=cosmic-applet-packet
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Iced;Quick Share;
+Icon=io.github.nozwock.Packet.CosmicApplet-symbolic
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

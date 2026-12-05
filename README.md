@@ -27,6 +27,16 @@ Open Packet with the phone unlocked and its Quick Share visibility set to *Every
 
 While a send gets going, the device card says what is happening: connecting over Bluetooth, waiting for you to accept, setting up the direct Wi-Fi connection, then the time left.
 
+### In the COSMIC panel
+
+On the COSMIC desktop, Packet can also live in the top panel: a dropdown with your visibility, the devices nearby (each with **Files** and **Text**) and the progress of a send. Packet has to be installed (above); the applet talks to it in the background.
+
+```sh
+cosmic-applet/install.sh
+```
+
+Then add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)). On other desktops, use Packet's tray icon (*Preferences → Tray Icon*).
+
 ## Installation
 
 This version isn't on Flathub, so you build it from this repository with `flatpak-builder`:
