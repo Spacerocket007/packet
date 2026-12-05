@@ -220,7 +220,11 @@ template $Window: Adw.ApplicationWindow {
                                             "drop-area",
                                         ]
 
-                                        child: Box drop_zone {
+                                        child: Box {
+                                        orientation: vertical;
+                                        spacing: 22;
+
+                                        Box drop_zone {
                                             orientation: vertical;
                                             spacing: 12;
                                             halign: center;
@@ -271,6 +275,35 @@ template $Window: Adw.ApplicationWindow {
                                                     label: _("Text");
                                                 }
                                             }
+                                        }
+
+                                        // Phones found nearby: tap one to send to it.
+                                        Box nearby_section {
+                                            orientation: vertical;
+                                            halign: center;
+                                            width-request: 320;
+                                            spacing: 10;
+                                            visible: false;
+
+                                            Label {
+                                                label: _("Nearby");
+                                                xalign: 0;
+
+                                                styles [
+                                                    "heading",
+                                                    "dimmed",
+                                                ]
+                                            }
+
+                                            FlowBox nearby_flowbox {
+                                                selection-mode: none;
+                                                homogeneous: true;
+                                                min-children-per-line: 2;
+                                                max-children-per-line: 2;
+                                                column-spacing: 10;
+                                                row-spacing: 10;
+                                            }
+                                        }
                                         };
                                     }
                                 };

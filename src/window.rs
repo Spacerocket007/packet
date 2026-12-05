@@ -178,6 +178,14 @@ mod imp {
         pub recipients_help_button: TemplateChild<gtk::LinkButton>,
         #[default(gio::ListStore::new::<SendRequestState>())]
         pub recipient_model: gio::ListStore,
+        #[template_child]
+        pub nearby_section: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub nearby_flowbox: TemplateChild<gtk::FlowBox>,
+        // Devices found nearby, shown as tiles on the main page (newest
+        // first), and the one tapped before any file was chosen.
+        pub nearby: RefCell<Vec<objects::EndpointInfo>>,
+        pub pending_target: RefCell<Option<String>>,
 
         pub send_transfers_id_cache: Arc<Mutex<HashMap<String, SendRequestState>>>, // id, state
         pub receive_transfer_cache: Arc<Mutex<Option<ReceiveTransferCache>>>,
@@ -1442,6 +1450,12 @@ impl Window {
     }
 
     fn present_recipients_dialog(&self) {
+        self.present_recipients_dialog_for(None);
+    }
+
+    /// Opens the recipients list with the devices already found, and starts
+    /// sending to `target` (a device tapped on the main page) right away.
+    fn present_recipients_dialog_for(&self, target: Option<String>) {
         let imp = self.imp();
 
         if imp.is_recipients_dialog_opened.get() {
@@ -1452,10 +1466,117 @@ impl Window {
         imp.send_transfers_id_cache.blocking_lock().clear();
         imp.recipient_model.remove_all();
 
+        // Devices already found don't get announced again while discovery
+        // keeps running: list them now. Cards pick up the files to send as
+        // they're created.
+        {
+            let mut cache = imp.send_transfers_id_cache.blocking_lock();
+            for info in imp.nearby.borrow().iter().rev() {
+                let obj = SendRequestState::new();
+                obj.set_endpoint_info(info.clone());
+                imp.recipient_model.insert(0, &obj);
+                cache.insert(info.id.clone(), obj);
+            }
+        }
+
         imp.obj().start_mdns_discovery(None);
 
         imp.select_recipients_dialog.present(self.root().as_ref());
         imp.is_recipients_dialog_opened.set(true);
+
+        if let Some(id) = target {
+            let item = imp.send_transfers_id_cache.blocking_lock().get(&id).cloned();
+            if let Some(item) = item {
+                widgets::send_to(self, &item);
+            }
+        }
+    }
+
+    /// A device found nearby: add, update or drop its tile.
+    fn update_nearby(&self, info: objects::EndpointInfo) {
+        let imp = self.imp();
+        {
+            let mut nearby = imp.nearby.borrow_mut();
+            nearby.retain(|it| it.id != info.id);
+            if info.present.unwrap_or(true) {
+                nearby.insert(0, info);
+            }
+        }
+        self.rebuild_nearby_tiles();
+    }
+
+    fn rebuild_nearby_tiles(&self) {
+        let imp = self.imp();
+        let flowbox = imp.nearby_flowbox.get();
+        flowbox.remove_all();
+
+        let nearby = imp.nearby.borrow();
+        imp.nearby_section.set_visible(!nearby.is_empty());
+        for info in nearby.iter() {
+            let name = info
+                .name
+                .clone()
+                .unwrap_or_else(|| gettext("Unknown device").into());
+
+            let tile = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(8)
+                .build();
+            tile.append(
+                &adw::Avatar::builder()
+                    .size(40)
+                    .show_initials(true)
+                    .text(&name)
+                    .halign(gtk::Align::Start)
+                    .build(),
+            );
+            tile.append(
+                &gtk::Label::builder()
+                    .label(&name)
+                    .xalign(0.0)
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .css_classes(["heading"])
+                    .build(),
+            );
+            tile.append(
+                &gtk::Label::builder()
+                    .label(&gettext("Tap to send"))
+                    .xalign(0.0)
+                    .css_classes(["caption", "dimmed"])
+                    .build(),
+            );
+
+            let button = gtk::Button::builder()
+                .child(&tile)
+                .css_classes(["nearby-tile"])
+                .tooltip_text(&formatx!(gettext("Send to {}"), name).unwrap_or_default())
+                .build();
+            let id = info.id.clone();
+            button.connect_clicked(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| {
+                    this.send_to_nearby(id.clone());
+                }
+            ));
+            flowbox.append(&button);
+        }
+    }
+
+    /// A nearby tile was tapped: send what's chosen, or ask for files first.
+    fn send_to_nearby(&self, id: String) {
+        let imp = self.imp();
+        let on_files_page = imp
+            .main_nav_view
+            .visible_page_tag()
+            .is_some_and(|t| t == "manage_files_nav_page");
+        if on_files_page && imp.manage_files_model.n_items() > 0 {
+            self.present_recipients_dialog_for(Some(id));
+        } else {
+            imp.manage_files_model.remove_all();
+            *imp.pending_target.borrow_mut() = Some(id);
+            self.add_files_via_dialog();
+        }
     }
 
     fn close_recipients_dialog(&self) {
@@ -1529,6 +1650,23 @@ impl Window {
 
     fn setup_main_page(&self) {
         let imp = self.imp();
+
+        // Nearby tiles: look for devices only while the window is shown.
+        self.connect_visible_notify(|win| {
+            let service_up = win
+                .imp()
+                .root_stack
+                .visible_child_name()
+                .is_some_and(|n| n == "main_page");
+            if !service_up {
+                return;
+            }
+            if win.is_visible() {
+                win.start_mdns_discovery(None);
+            } else if !win.imp().is_recipients_dialog_opened.get() {
+                win.stop_mdns_discovery();
+            }
+        });
 
         imp.main_add_files_button.connect_clicked(clone!(
             #[weak]
@@ -1717,7 +1855,10 @@ impl Window {
             imp,
             move |_| {
                 imp.is_recipients_dialog_opened.set(false);
-                imp.obj().stop_mdns_discovery();
+                // Keep looking: the main page shows nearby devices too.
+                if !imp.obj().is_visible() {
+                    imp.obj().stop_mdns_discovery();
+                }
                 *imp.send_text.borrow_mut() = None;
             }
         ));
@@ -2135,8 +2276,16 @@ impl Window {
                             files_vec.push(file);
                         }
 
-                        imp.obj()
+                        let added = imp
+                            .obj()
                             .handle_added_files_to_send(&imp.manage_files_model, files_vec);
+                        let target = imp.pending_target.borrow_mut().take();
+                        if added && let Some(id) = target {
+                            imp.obj().present_recipients_dialog_for(Some(id));
+                        }
+                    } else {
+                        // Cancelled: forget the tapped device.
+                        imp.pending_target.borrow_mut().take();
                     };
                 }
             ),
@@ -2941,6 +3090,12 @@ impl Window {
 
                     spawn_rqs_receiver_tasks(&imp);
 
+                    // Look for devices right away, so they show on the main
+                    // page (only while the window is shown).
+                    if imp.obj().is_visible() {
+                        imp.obj().start_mdns_discovery(Some(true));
+                    }
+
                     Ok(())
                 }()
                 .await
@@ -3155,6 +3310,8 @@ impl Window {
                     loop {
                         {
                             let endpoint_info = rx.recv().await.unwrap();
+                            imp.obj()
+                                .update_nearby(objects::EndpointInfo(endpoint_info.clone()));
 
                             let mut send_transfers_id_cache_guard =
                                 imp.send_transfers_id_cache.lock().await;

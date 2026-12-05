@@ -104,3 +104,16 @@ button.suggested-action:hover {
 .step-mark.todo {
   background: alpha(var(--window-fg-color), 0.12);
 }
+
+/* Nearby devices on the main page */
+.nearby-tile {
+  padding: 14px;
+  border-radius: 14px;
+  background: alpha(var(--window-fg-color), 0.05);
+  border: 1px solid alpha(var(--window-fg-color), 0.08);
+}
+
+.nearby-tile:hover {
+  background: alpha(var(--accent-bg-color), 0.10);
+  border-color: alpha(var(--accent-bg-color), 0.45);
+}

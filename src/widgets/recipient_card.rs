@@ -67,6 +67,12 @@ pub fn handle_recipient_card_clicked(win: &Window, list_box: &gtk::ListBox, row:
     row.set_activatable(false);
 }
 
+/// Starts sending to a device without a click on its card (a tile tapped on
+/// the main page).
+pub fn send_to(win: &Window, model_item: &SendRequestState) {
+    emit_send_request(win, model_item);
+}
+
 fn emit_send_request(win: &Window, model_item: &SendRequestState) {
     let imp = win.imp();
 
