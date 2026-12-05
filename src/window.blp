@@ -413,17 +413,34 @@ template $Window: Adw.ApplicationWindow {
                                                     margin-end: 24;
                                                     spacing: 12;
 
-                                                    Box {
-                                                        orientation: vertical;
+                                                    Label {
+                                                        label: _("Send Text");
+                                                        xalign: 0;
 
                                                         styles [
-                                                            "card",
+                                                            "title-2",
+                                                        ]
+                                                    }
+
+                                                    Label {
+                                                        label: _("Type or paste text or a link. It opens on the other device.");
+                                                        xalign: 0;
+                                                        wrap: true;
+
+                                                        styles [
+                                                            "dimmed",
+                                                        ]
+                                                    }
+
+                                                    Box {
+                                                        orientation: vertical;
+                                                        margin-top: 6;
+
+                                                        styles [
+                                                            "text-card",
                                                         ]
 
-                                                        Frame {
-                                                            margin-top: 6;
-                                                            margin-start: 6;
-                                                            margin-end: 6;
+                                                        Adw.Bin {
 
                                                             ScrolledWindow {
                                                                 min-content-height: 220;
@@ -482,15 +499,6 @@ template $Window: Adw.ApplicationWindow {
                                                         }
                                                     }
 
-                                                    Label {
-                                                        label: _("Enter or paste text, or links to send");
-                                                        halign: center;
-
-                                                        styles [
-                                                            "caption",
-                                                            "dim-label",
-                                                        ]
-                                                    }
                                                 }
                                             }
                                         }

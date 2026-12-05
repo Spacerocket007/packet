@@ -117,3 +117,19 @@ button.suggested-action:hover {
   background: alpha(var(--accent-bg-color), 0.10);
   border-color: alpha(var(--accent-bg-color), 0.45);
 }
+
+/* Share text: one calm card, like the drop box and tiles */
+.text-card {
+  border-radius: 16px;
+  background: alpha(var(--window-fg-color), 0.05);
+  border: 1px solid alpha(var(--window-fg-color), 0.08);
+}
+
+.text-card textview,
+.text-card textview text {
+  background: none;
+}
+
+.text-card:focus-within {
+  border-color: alpha(var(--accent-bg-color), 0.6);
+}
