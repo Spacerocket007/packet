@@ -3,7 +3,7 @@
 Quick Share for Linux: send and receive files with Android phones, no shared Wi-Fi needed.
 
 <div align="center">
-    <img src="docs/screenshot.png" alt="Packet showing an incoming transfer from a phone" width="360" />
+    <img src="docs/screenshot.png" alt="Packet main window with a phone under Nearby" width="360" />
 </div>
 
 ## About this fork
