@@ -72,6 +72,26 @@ pub fn get_mimetype_icon_name(file: &gio::File, symbolic: bool) -> Option<String
     Some(icon?)
 }
 
+/// An icon for the file that the current icon theme really has: the coloured
+/// one, else its symbolic version, else a plain file.
+fn file_icon_name(file: &gio::File) -> String {
+    let theme = gtk::gdk::Display::default().map(|d| gtk::IconTheme::for_display(&d));
+    let has = |name: &str| theme.as_ref().is_none_or(|t| t.has_icon(name));
+    for symbolic in [false, true] {
+        if let Some(name) = get_mimetype_icon_name(file, symbolic) {
+            if has(&name) {
+                return name;
+            }
+        }
+    }
+    for name in ["application-x-generic", "text-x-generic-symbolic"] {
+        if has(name) {
+            return name.to_string();
+        }
+    }
+    "text-x-generic-symbolic".to_string()
+}
+
 pub fn create_file_card(win: &Window, model: &gio::ListStore, model_item: &gio::File) -> adw::Bin {
     let imp = win.imp();
 
@@ -87,9 +107,7 @@ pub fn create_file_card(win: &Window, model: &gio::ListStore, model_item: &gio::
     root_bin.set_child(Some(&_box));
     _box.append(&root_box);
     let file_avatar = gtk::Image::builder()
-        .icon_name(
-            &get_mimetype_icon_name(&model_item, false).unwrap_or("application-x-generic".into()),
-        )
+        .icon_name(&file_icon_name(model_item))
         .pixel_size(48)
         .css_classes(["icon-dropshadow"])
         .build();

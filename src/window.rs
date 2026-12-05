@@ -2908,9 +2908,14 @@ impl Window {
                                                 );
                                                 _ = this.restart_rqs_service().await;
 
+                                                // A shown window gets discovery back when
+                                                // the service starts (for the nearby tiles):
+                                                // starting it here too would run it twice.
                                                 let was_discovery_on =
                                                     this.imp().is_mdns_discovery_on.get();
-                                                this.start_mdns_discovery(Some(was_discovery_on));
+                                                if was_discovery_on && !this.is_visible() {
+                                                    this.start_mdns_discovery(Some(true));
+                                                }
                                             }
                                         ));
                                     }
