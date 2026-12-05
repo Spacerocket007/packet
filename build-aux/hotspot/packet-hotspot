@@ -3,12 +3,15 @@
 # virtual interface (pkt0) so the normal Wi-Fi connection stays up.
 #
 # Run as root through pkexec (see io.github.nozwock.Packet.hotspot.policy):
-#   packet-hotspot start SSID PASSWORD   prints "iface=pkt0 freq=MHz gateway=IP"
+#   packet-hotspot start SSID PASSWORD [fast|keep]
+#       prints "iface=pkt0 freq=MHz gateway=IP"
 #   packet-hotspot stop
 #
 # Most Wi-Fi cards (e.g. Intel AX2xx) can run a hotspot next to a normal
-# connection only on the same channel, so the hotspot follows the channel of
-# the normal connection. Without one it uses 5 GHz.
+# connection only on the same channel. Without a connection, or on a 5 GHz
+# one, the hotspot uses 5 GHz. On a 2.4 GHz connection:
+#   fast (default): pauses the connection until "stop", hotspot on 5 GHz
+#   keep:           keeps the connection, hotspot on its 2.4 GHz channel
 set -u
 IF=pkt0
 RUN=/run/packet-hotspot
@@ -28,11 +31,15 @@ stop() {
     done
     ip addr flush dev "$IF" 2>/dev/null
     ip link set "$IF" down 2>/dev/null
+    if [ -f "$RUN/reconnect" ]; then
+        nmcli device connect "$(cat "$RUN/reconnect")" >/dev/null 2>&1 &
+        rm -f "$RUN/reconnect"
+    fi
 }
 
 case "${1:-}" in
 start)
-    ssid=${2:-} pass=${3:-}
+    ssid=${2:-} pass=${3:-} pref=${4:-fast}
     if ! [[ $ssid =~ ^[A-Za-z0-9-]{1,32}$ && $pass =~ ^[A-Za-z0-9]{8,63}$ ]]; then
         echo "invalid SSID or password" >&2; exit 2
     fi
@@ -52,7 +59,17 @@ start)
     iw dev "$IF" set type __ap
 
     f=$(iw dev "$W" link | awk '/freq:/ {print int($2)}')
-    if [ -n "$f" ]; then list=$f; else list="5745 5180 2437"; fi
+    if [ -z "$f" ]; then
+        list="5745 5180 2437"
+    elif [ "$f" -lt 5000 ] && [ "$pref" = fast ]; then
+        # Pause the 2.4 GHz connection for the transfer; "stop" restores it.
+        echo "$W" > "$RUN/reconnect"
+        nmcli device disconnect "$W" >/dev/null 2>&1 || iw dev "$W" disconnect
+        sleep 1
+        list="5745 5180 $f"
+    else
+        list=$f
+    fi
     ok=
     for f in $list; do
         if [ "$f" -ge 5000 ]; then mode=a; ch=$(( (f - 5000) / 5 )); ac=1
