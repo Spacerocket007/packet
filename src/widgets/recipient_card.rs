@@ -269,7 +269,7 @@ pub fn create_recipient_card(
             };
             if model_item.transfer_state() == TransferState::Connecting {
                 result_label.set_visible(true);
-                result_label.set_label(&gettext("Connecting…"));
+                result_label.set_label(&gettext("Connecting over Bluetooth…"));
                 result_label.set_css_classes(&["accent"]);
             };
 
@@ -420,6 +420,9 @@ pub fn create_recipient_card(
             }
         }
     ));
+    // The last connection stage seen, to restart the time estimate once the
+    // fast link is up (the wait before it isn't transfer time).
+    let last_link = std::rc::Rc::new(std::cell::Cell::new(None::<rqs_lib::TransferLink>));
     model_item.connect_event_notify(clone!(
         #[weak]
         imp,
@@ -490,16 +493,30 @@ pub fn create_recipient_card(
                         pincode_label.set_visible(false);
                         retry_button.set_visible(false);
 
-                        let eta_text = {
+                        let link = client_msg.metadata.as_ref().and_then(|m| m.link);
+                        let setting_up = matches!(
+                            link,
+                            Some(rqs_lib::TransferLink::PreparingWifi)
+                                | Some(rqs_lib::TransferLink::SwitchingToWifi)
+                        );
+                        if link != last_link.get() {
+                            // A new stage: time only what comes after it.
+                            last_link.set(link);
+                            eta_estimator.borrow_mut().reset_with(None);
+                        } else if !setting_up {
                             if let Some(metadata) = &client_msg.metadata {
                                 eta_estimator.borrow_mut().step_with(metadata.ack_bytes);
                             }
+                        }
 
-                            formatx!(gettext("About {} left"), eta_estimator.borrow().eta_fmt())
-                                .unwrap_or_else(|_| "badly formatted locale string".into())
-                        };
+                        let eta_text = formatx!(
+                            gettext("About {} left"),
+                            eta_estimator.borrow().eta_fmt()
+                        )
+                        .unwrap_or_else(|_| "badly formatted locale string".into());
+                        let eta_known = !setting_up && eta_estimator.borrow().eta_known();
                         eta_label.set_visible(true);
-                        eta_label.set_label(&eta_text);
+                        eta_label.set_label(&send_status_text(link, eta_known, &eta_text));
 
                         progress_bar.set_visible(true);
                         set_progress_bar_fraction(&progress_bar, &client_msg);
@@ -590,4 +607,46 @@ pub fn create_recipient_card(
     model_item.notify_event();
 
     root_bin
+}
+
+/// What a device card says under its progress bar while sending: what the
+/// connection is doing while there is nothing to time yet, then the time
+/// left and how the file is going out.
+fn send_status_text(link: Option<rqs_lib::TransferLink>, eta_known: bool, eta_text: &str) -> String {
+    use rqs_lib::TransferLink;
+
+    let band = |mhz: i32| {
+        if mhz >= 5925 {
+            gettext("6 GHz")
+        } else if mhz >= 4900 {
+            gettext("5 GHz")
+        } else {
+            gettext("2.4 GHz")
+        }
+    };
+    match link {
+        Some(TransferLink::PreparingWifi) => gettext("Setting up a direct Wi-Fi connection…"),
+        Some(TransferLink::SwitchingToWifi) | Some(TransferLink::WaitingForPhone) => {
+            gettext("Connecting to the phone’s Wi-Fi…")
+        }
+        other => {
+            let via = match other {
+                Some(TransferLink::DirectWifi { mhz }) if mhz > 0 => {
+                    Some(formatx!(gettext("Direct Wi-Fi, {}"), band(mhz)).unwrap_or_default())
+                }
+                Some(TransferLink::DirectWifi { .. }) => Some(gettext("Over Wi-Fi")),
+                Some(TransferLink::Bluetooth) => Some(gettext("Over Bluetooth, this is slow")),
+                Some(TransferLink::WifiFailed) => {
+                    Some(gettext("Direct Wi-Fi didn’t work, using Bluetooth (slow)"))
+                }
+                _ => None,
+            };
+            match (eta_known, via) {
+                (true, Some(via)) => format!("{eta_text} · {via}"),
+                (true, None) => eta_text.to_string(),
+                (false, Some(via)) => via,
+                (false, None) => gettext("Starting…"),
+            }
+        }
+    }
 }
