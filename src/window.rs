@@ -186,6 +186,10 @@ mod imp {
         // first), and the one tapped before any file was chosen.
         pub nearby: RefCell<Vec<objects::EndpointInfo>>,
         pub pending_target: RefCell<Option<String>>,
+        // The small Quick Send window opened from the tray icon.
+        pub quick_send_window: RefCell<Option<adw::Window>>,
+        pub quick_send_list: RefCell<Option<gtk::Box>>,
+        pub quick_send_status: RefCell<Option<gtk::Label>>,
 
         pub send_transfers_id_cache: Arc<Mutex<HashMap<String, SendRequestState>>>, // id, state
         pub receive_transfer_cache: Arc<Mutex<Option<ReceiveTransferCache>>>,
@@ -1277,7 +1281,8 @@ impl Window {
             #[weak]
             imp,
             async move {
-                let tray = crate::tray::Tray { tx: tx };
+                let devices = imp.obj().tray_devices();
+                let tray = crate::tray::Tray { tx: tx, devices };
                 let handle = tray
                     .disable_dbus_name(ashpd::is_sandboxed())
                     // Fixes missing tray icon when the app is launched early via autostart on some desktop
@@ -1302,6 +1307,15 @@ impl Window {
                     match msg {
                         tray::TrayMessage::OpenWindow => {
                             imp.obj().present();
+                        }
+                        tray::TrayMessage::QuickSend => {
+                            imp.obj().present_quick_send();
+                        }
+                        tray::TrayMessage::SendFiles(id) => {
+                            imp.obj().send_files_to(id, None);
+                        }
+                        tray::TrayMessage::SendText(id) => {
+                            imp.obj().send_text_to(id);
                         }
                         tray::TrayMessage::Quit => {
                             imp.should_quit.replace(true);
@@ -1506,6 +1520,9 @@ impl Window {
     }
 
     fn rebuild_nearby_tiles(&self) {
+        self.update_tray_devices();
+        self.rebuild_quick_send_list();
+
         let imp = self.imp();
         let flowbox = imp.nearby_flowbox.get();
         flowbox.remove_all();
@@ -1573,9 +1590,338 @@ impl Window {
         if on_files_page && imp.manage_files_model.n_items() > 0 {
             self.present_recipients_dialog_for(Some(id));
         } else {
+            self.send_files_to(id, None);
+        }
+    }
+
+    /// Asks for files, then sends them to `id`. `parent` is the window the
+    /// file chooser belongs to (the main window when None).
+    fn send_files_to(&self, id: String, parent: Option<gtk::Window>) {
+        let imp = self.imp();
+        imp.manage_files_model.remove_all();
+        *imp.pending_target.borrow_mut() = Some(id);
+        self.add_files_via_dialog_on(parent);
+    }
+
+    /// Opens the text page; Send To then goes straight to `id`.
+    fn send_text_to(&self, id: String) {
+        let imp = self.imp();
+        self.present();
+        *imp.pending_target.borrow_mut() = Some(id);
+        if imp
+            .main_nav_view
+            .visible_page_tag()
+            .is_none_or(|t| t != "share_text_nav_page")
+        {
+            imp.main_nav_view.pop_to_tag("main_nav_page");
+            imp.main_nav_view.push_by_tag("share_text_nav_page");
+        }
+        imp.share_text_view.grab_focus();
+    }
+
+    fn tray_devices(&self) -> Vec<(String, String)> {
+        self.imp()
+            .nearby
+            .borrow()
+            .iter()
+            .map(|it| {
+                (
+                    it.id.clone(),
+                    it.name.clone().unwrap_or_else(|| gettext("Unknown device")),
+                )
+            })
+            .collect()
+    }
+
+    fn update_tray_devices(&self) {
+        #[cfg(target_os = "linux")]
+        {
+            let handle = self.imp().tray_icon_handle.borrow().clone();
+            if let Some(handle) = handle {
+                let devices = self.tray_devices();
+                glib::spawn_future_local(async move {
+                    handle.update(move |tray| tray.devices = devices).await;
+                });
+            }
+        }
+    }
+
+    /// The small window from the tray icon: nearby devices, each with Files
+    /// and Text, and a drop target for files.
+    fn present_quick_send(&self) {
+        let imp = self.imp();
+        if let Some(win) = imp.quick_send_window.borrow().as_ref() {
+            win.present();
+            return;
+        }
+
+        let win = adw::Window::builder()
+            .title(&gettext("Quick Send"))
+            .default_width(340)
+            .default_height(420)
+            .build();
+        win.set_application(self.application().as_ref());
+
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .margin_top(6)
+            .margin_bottom(18)
+            .margin_start(18)
+            .margin_end(18)
+            .build();
+
+        let drop_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .css_classes(["drop-zone", "quick-drop"])
+            .build();
+        drop_box.append(
+            &gtk::Image::builder()
+                .icon_name("packet-send-symbolic")
+                .pixel_size(28)
+                .css_classes(["dimmed"])
+                .build(),
+        );
+        let status = gtk::Label::builder()
+            .label(&gettext("Drop files here, or pick a device"))
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .css_classes(["heading"])
+            .build();
+        drop_box.append(&status);
+        content.append(&drop_box);
+
+        content.append(
+            &gtk::Label::builder()
+                .label(&gettext("Nearby"))
+                .xalign(0.0)
+                .css_classes(["heading", "dimmed"])
+                .build(),
+        );
+        let list = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&list)
+            .build();
+        content.append(&scroller);
+
+        let open_button = gtk::Button::builder()
+            .label(&gettext("Open Packet"))
+            .css_classes(["flat"])
+            .build();
+        open_button.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[weak]
+            win,
+            move |_| {
+                win.close();
+                this.present();
+            }
+        ));
+        content.append(&open_button);
+
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&adw::HeaderBar::new());
+        toolbar.set_content(Some(&content));
+        win.set_content(Some(&toolbar));
+
+        // Files dropped anywhere on the window wait for a device to be picked.
+        let drop = gtk::DropTarget::builder()
+            .actions(gdk::DragAction::COPY)
+            .formats(&gdk::ContentFormats::for_type(gdk::FileList::static_type()))
+            .build();
+        drop.connect_drop(clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[upgrade_or]
+            false,
+            move |_, value, _, _| {
+                let imp = this.imp();
+                if let Ok(file_list) = value.get::<gdk::FileList>() {
+                    imp.manage_files_model.remove_all();
+                    if this.handle_added_files_to_send(&imp.manage_files_model, file_list.files())
+                    {
+                        this.rebuild_quick_send_list();
+                    }
+                }
+                true
+            }
+        ));
+        win.add_controller(drop);
+
+        win.connect_close_request(clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_| {
+                let imp = this.imp();
+                imp.quick_send_window.take();
+                imp.quick_send_list.take();
+                imp.quick_send_status.take();
+                if !this.is_visible() && !imp.is_recipients_dialog_opened.get() {
+                    this.stop_mdns_discovery();
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+
+        *imp.quick_send_window.borrow_mut() = Some(win.clone());
+        *imp.quick_send_list.borrow_mut() = Some(list);
+        *imp.quick_send_status.borrow_mut() = Some(status);
+        // Files from an earlier visit don't carry over.
+        if !self.is_visible() {
             imp.manage_files_model.remove_all();
-            *imp.pending_target.borrow_mut() = Some(id);
-            self.add_files_via_dialog();
+        }
+        self.rebuild_quick_send_list();
+
+        // Look for devices while it's open.
+        if imp
+            .root_stack
+            .visible_child_name()
+            .is_some_and(|n| n == "main_page")
+        {
+            self.start_mdns_discovery(None);
+        }
+        win.present();
+    }
+
+    fn rebuild_quick_send_list(&self) {
+        let imp = self.imp();
+        let Some(list) = imp.quick_send_list.borrow().clone() else {
+            return;
+        };
+        let staged = imp.manage_files_model.n_items();
+        if let Some(status) = imp.quick_send_status.borrow().as_ref() {
+            status.set_label(&if staged > 0 {
+                formatx!(
+                    ngettext(
+                        "{} file ready. Pick a device",
+                        "{} files ready. Pick a device",
+                        staged
+                    ),
+                    staged
+                )
+                .unwrap_or_default()
+            } else {
+                gettext("Drop files here, or pick a device")
+            });
+        }
+
+        while let Some(child) = list.first_child() {
+            list.remove(&child);
+        }
+
+        let nearby = imp.nearby.borrow().clone();
+        if nearby.is_empty() {
+            list.append(
+                &gtk::Label::builder()
+                    .label(&gettext(
+                        "Looking for devices… Unlock the phone and set Quick Share to Everyone. No pairing needed.",
+                    ))
+                    .wrap(true)
+                    .xalign(0.0)
+                    .css_classes(["dimmed"])
+                    .build(),
+            );
+            return;
+        }
+
+        for info in nearby {
+            let name = info
+                .name
+                .clone()
+                .unwrap_or_else(|| gettext("Unknown device"));
+            let row = gtk::Box::builder()
+                .spacing(10)
+                .css_classes(["nearby-tile"])
+                .build();
+            row.append(
+                &adw::Avatar::builder()
+                    .size(32)
+                    .show_initials(true)
+                    .text(&name)
+                    .build(),
+            );
+            row.append(
+                &gtk::Label::builder()
+                    .label(&name)
+                    .hexpand(true)
+                    .xalign(0.0)
+                    .ellipsize(gtk::pango::EllipsizeMode::End)
+                    .css_classes(["heading"])
+                    .build(),
+            );
+
+            // Weak: the window owns this button.
+            let quick_win = imp
+                .quick_send_window
+                .borrow()
+                .as_ref()
+                .map(|w| w.upcast_ref::<gtk::Window>().downgrade());
+            if staged > 0 {
+                let send = gtk::Button::builder()
+                    .label(&gettext("Send"))
+                    .valign(gtk::Align::Center)
+                    .css_classes(["suggested-action"])
+                    .build();
+                let id = info.id.clone();
+                send.connect_clicked(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| {
+                        this.close_quick_send();
+                        this.present();
+                        this.present_recipients_dialog_for(Some(id.clone()));
+                    }
+                ));
+                row.append(&send);
+            } else {
+                let files = gtk::Button::builder()
+                    .label(&gettext("Files"))
+                    .valign(gtk::Align::Center)
+                    .css_classes(["suggested-action"])
+                    .build();
+                let id = info.id.clone();
+                files.connect_clicked(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| {
+                        let parent = quick_win.as_ref().and_then(|w| w.upgrade());
+                        this.send_files_to(id.clone(), parent);
+                    }
+                ));
+                row.append(&files);
+
+                let text = gtk::Button::builder()
+                    .label(&gettext("Text"))
+                    .valign(gtk::Align::Center)
+                    .build();
+                let id = info.id.clone();
+                text.connect_clicked(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| {
+                        this.close_quick_send();
+                        this.send_text_to(id.clone());
+                    }
+                ));
+                row.append(&text);
+            }
+            list.append(&row);
+        }
+    }
+
+    fn close_quick_send(&self) {
+        let win = self.imp().quick_send_window.borrow().clone();
+        if let Some(win) = win {
+            win.close();
         }
     }
 
@@ -1663,7 +2009,9 @@ impl Window {
             }
             if win.is_visible() {
                 win.start_mdns_discovery(None);
-            } else if !win.imp().is_recipients_dialog_opened.get() {
+            } else if !win.imp().is_recipients_dialog_opened.get()
+                && win.imp().quick_send_window.borrow().is_none()
+            {
                 win.stop_mdns_discovery();
             }
         });
@@ -1798,7 +2146,8 @@ impl Window {
                     *imp.send_text.borrow_mut() = Some((text, text_type));
                 }
 
-                imp.obj().present_recipients_dialog();
+                let target = imp.pending_target.borrow_mut().take();
+                imp.obj().present_recipients_dialog_for(target);
             }
         ));
 
@@ -2259,11 +2608,14 @@ impl Window {
     }
 
     fn add_files_via_dialog(&self) {
+        self.add_files_via_dialog_on(None);
+    }
+
+    fn add_files_via_dialog_on(&self, parent: Option<gtk::Window>) {
         let imp = self.imp();
+        let parent = parent.unwrap_or_else(|| self.clone().upcast());
         gtk::FileDialog::new().open_multiple(
-            imp.obj()
-                .root()
-                .and_downcast_ref::<adw::ApplicationWindow>(),
+            Some(&parent),
             None::<&gio::Cancellable>,
             clone!(
                 #[weak]
@@ -2281,6 +2633,8 @@ impl Window {
                             .handle_added_files_to_send(&imp.manage_files_model, files_vec);
                         let target = imp.pending_target.borrow_mut().take();
                         if added && let Some(id) = target {
+                            imp.obj().close_quick_send();
+                            imp.obj().present();
                             imp.obj().present_recipients_dialog_for(Some(id));
                         }
                     } else {

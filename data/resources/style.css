@@ -133,3 +133,12 @@ button.suggested-action:hover {
 .text-card:focus-within {
   border-color: alpha(var(--accent-bg-color), 0.6);
 }
+
+/* Quick Send window from the tray */
+.quick-drop {
+  padding: 18px;
+}
+
+.nearby-tile button {
+  border-radius: 10px;
+}
