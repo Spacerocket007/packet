@@ -692,16 +692,16 @@ Adw.PreferencesDialog preferences_dialog {
 
         Adw.PreferencesGroup {
             title: _("Without a Shared Network");
-            description: _("Phones find this device over Bluetooth, then send over a direct Wi-Fi link");
+            description: _("Phones find this device over Bluetooth, then establish a direct Wi-Fi connection for the files");
 
             Adw.SwitchRow offline_transfers_switch {
-                title: _("Bluetooth and Direct Wi-Fi");
-                subtitle: _("Receive when not on the same network");
+                title: _("Find Over Bluetooth");
+                subtitle: _("Receive from phones that aren’t on your Wi-Fi network");
             }
 
             Adw.SwitchRow prefer_direct_switch {
                 title: _("Always Use Direct Wi-Fi");
-                subtitle: _("Faster than going through the router, even on the same network");
+                subtitle: _("Also when both are on the same Wi-Fi network: faster than going through the router");
             }
 
             Adw.SwitchRow keep_wifi_switch {
@@ -711,7 +711,7 @@ Adw.PreferencesDialog preferences_dialog {
 
             Adw.ActionRow fast_transfer_setup_row {
                 title: _("Direct Wi-Fi Needs Setup");
-                subtitle: _("One time, with your administrator password. Without it, transfers use Bluetooth only");
+                subtitle: _("One time, with your administrator password. Without it, files go over Bluetooth only (slow)");
                 visible: false;
 
                 [suffix]
