@@ -72,22 +72,43 @@ start)
         list=$f
     fi
     ok=
+    umask 077
     for f in $list; do
-        if [ "$f" -ge 5000 ]; then mode=a; ch=$(( (f - 5000) / 5 )); ac=1
-        else mode=g; ch=$(( (f - 2407) / 5 )); ac=0; fi
-        umask 077
-        printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nieee80211ac=%s\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n' \
-            "$IF" "$ssid" "$mode" "$ch" "$ac" "$pass" > "$RUN/hostapd.conf"
-        if hostapd -B -P "$RUN/hostapd.pid" "$RUN/hostapd.conf" > "$RUN/hostapd.log" 2>&1; then
-            ok=1; break
+        if [ "$f" -ge 5000 ]; then
+            mode=a; ch=$(( (f - 5000) / 5 ))
+            # 80 MHz first (several times faster), then 20 MHz.
+            case $ch in
+                36|44|52|60|100|108|116|124|132|140|149|157) ht="[HT40+]" ;;
+                *) ht="[HT40-]" ;;
+            esac
+            case $ch in
+                36|40|44|48) seg=42 ;; 52|56|60|64) seg=58 ;; 100|104|108|112) seg=106 ;;
+                116|120|124|128) seg=122 ;; 132|136|140|144) seg=138 ;; 149|153|157|161) seg=155 ;;
+                *) seg= ;;
+            esac
+            widths=""
+            [ -n "$seg" ] && widths="ht_capab=$ht\nieee80211ac=1\nvht_oper_chwidth=1\nvht_oper_centr_freq_seg0_idx=$seg\n"
+            widths="$widths|ieee80211ac=1\n"
+        else
+            mode=g; ch=$(( (f - 2407) / 5 )); widths=""
         fi
+        IFS='|' read -ra opts <<< "$widths"
+        [ ${#opts[@]} -eq 0 ] && opts=("")
+        for extra in "${opts[@]}"; do
+            printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
+                "$IF" "$ssid" "$mode" "$ch" "$pass" "$extra" > "$RUN/hostapd.conf"
+            if hostapd -B -P "$RUN/hostapd.pid" "$RUN/hostapd.conf" > "$RUN/hostapd.log" 2>&1; then
+                ok=1; break 2
+            fi
+        done
     done
     [ -n "$ok" ] || { grep -m3 -iE "fail|could not" "$RUN/hostapd.log" >&2; stop; exit 1; }
 
     ip addr add "$GW/24" dev "$IF"
     dnsmasq --interface="$IF" --bind-interfaces --except-interface=lo --port=0 --no-resolv \
         --dhcp-range=10.42.99.10,10.42.99.50,1h --pid-file="$RUN/dnsmasq.pid" || { stop; exit 1; }
-    echo "iface=$IF freq=$f gateway=$GW"
+    width=$(iw dev "$IF" info | awk '/width:/ {print $2}')
+    echo "iface=$IF freq=$f width=${width:-?} gateway=$GW"
     ;;
 stop)
     stop
