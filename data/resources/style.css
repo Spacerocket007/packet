@@ -44,3 +44,26 @@
   border-radius: 10px;
   background: alpha(var(--window-fg-color), 0.06);
 }
+
+/* Dragging files in: light up only the dashed box, not the whole window */
+.drop-area:drop(active) {
+  box-shadow: none;
+  outline: none;
+  background: none;
+}
+
+.drop-area:drop(active) .drop-zone {
+  border-color: var(--accent-bg-color);
+  background: alpha(var(--accent-bg-color), 0.10);
+}
+
+/* Keep the main buttons bright, also when the window is not focused */
+button.suggested-action,
+button.suggested-action:backdrop {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+button.suggested-action:hover {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 88%, white);
+}
