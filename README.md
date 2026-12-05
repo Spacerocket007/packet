@@ -8,7 +8,14 @@ A partial implementation of Google's Quick Share protocol that lets you send and
 
 ## About this fork
 
-This is a fork of [nozwock/packet][upstream] that can receive from a phone **without a shared Wi-Fi network**: the phone finds the laptop over Bluetooth, then both move to a direct 5 GHz Wi-Fi link for the transfer (about 40–60 MB/s). The PIN and the Accept step stay the same, and your normal Wi-Fi comes back on its own after the transfer.
+**Quick Share that just works, like AirDrop.** Pick your laptop in Quick Share on your Android phone, check the PIN, hit Accept, done.
+
+- **No pairing.** The phone and laptop never need to be paired over Bluetooth beforehand.
+- **No shared Wi-Fi.** The devices don't have to be on the same network, or on any network at all. It works offline, at home, on the train, anywhere.
+- **Fast.** The phone finds the laptop over Bluetooth, then both switch to a direct 5 GHz Wi-Fi link for the transfer itself: about 40–60 MB/s, so a 90 MB video takes under two seconds.
+- **Your Wi-Fi stays yours.** If the laptop is connected to a network, it reconnects on its own after the transfer.
+
+The PIN and the Accept step stay, so nobody can send you files without you seeing them first. This is a fork of [nozwock/packet][upstream].
 
 ## Installation
 
