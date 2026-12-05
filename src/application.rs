@@ -183,22 +183,30 @@ impl Application {
     fn setup_gactions(&self) {
         // Ctrl+C in a terminal, or the session ending: quit the normal way,
         // so the Bluetooth name and Wi-Fi are put back before exiting.
-        for signum in [2 /* SIGINT */, 15 /* SIGTERM */] {
-            glib::source::unix_signal_add_local(
-                signum,
-                clone!(
-                    #[weak(rename_to = app)]
-                    self,
-                    #[upgrade_or]
-                    glib::ControlFlow::Break,
-                    move || {
-                        tracing::info!(signum, "Quitting on signal");
-                        app.activate_action("quit", None);
-                        glib::ControlFlow::Break
-                    }
-                ),
-            );
-        }
+        let (tx, rx) = async_channel::bounded::<()>(1);
+        tokio_runtime().spawn(async move {
+            use tokio::signal::unix::{SignalKind, signal};
+            let (Ok(mut int), Ok(mut term)) =
+                (signal(SignalKind::interrupt()), signal(SignalKind::terminate()))
+            else {
+                return;
+            };
+            tokio::select! {
+                _ = int.recv() => {}
+                _ = term.recv() => {}
+            }
+            let _ = tx.send(()).await;
+        });
+        glib::spawn_future_local(clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                if rx.recv().await.is_ok() {
+                    tracing::info!("Quitting on signal");
+                    app.activate_action("quit", None);
+                }
+            }
+        ));
 
         // Quit
         let action_quit = gio::ActionEntry::builder("quit")
