@@ -190,6 +190,10 @@ mod imp {
         pub quick_send_window: RefCell<Option<adw::Window>>,
         pub quick_send_list: RefCell<Option<gtk::Box>>,
         pub quick_send_status: RefCell<Option<gtk::Label>>,
+        // The COSMIC panel applet's popup is open: keep looking for devices.
+        pub applet_searching: Cell<bool>,
+        // What the applet shows per send: (id, text, progress, finished).
+        pub api_transfers: RefCell<Vec<(String, String, f64, bool)>>,
 
         pub send_transfers_id_cache: Arc<Mutex<HashMap<String, SendRequestState>>>, // id, state
         pub receive_transfer_cache: Arc<Mutex<Option<ReceiveTransferCache>>>,
@@ -1634,6 +1638,19 @@ impl Window {
     }
 
     fn update_tray_devices(&self) {
+        let devices = self.tray_devices();
+        glib::spawn_future_local(async move {
+            if crate::dbus::get_connection().await.is_none() {
+                return;
+            }
+            let iface_ref = crate::dbus::packet_iface().await;
+            let mut iface = iface_ref.get_mut().await;
+            if iface.nearby != devices {
+                iface.nearby = devices;
+                _ = iface.nearby_changed(iface_ref.signal_emitter()).await;
+            }
+        });
+
         #[cfg(target_os = "linux")]
         {
             let handle = self.imp().tray_icon_handle.borrow().clone();
@@ -1918,6 +1935,127 @@ impl Window {
         }
     }
 
+    /// A send changed: keep what the applet shows in step.
+    fn update_api_transfer(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
+        use rqs_lib::TransferState as S;
+        let Some(state) = msg.state.clone() else {
+            return;
+        };
+        let (acked, total) = msg
+            .metadata
+            .as_ref()
+            .map_or((0, 0), |m| (m.ack_bytes, m.total_bytes));
+        let link = msg.metadata.as_ref().and_then(|m| m.link);
+        let code = msg
+            .metadata
+            .as_ref()
+            .and_then(|m| m.pin_code.clone())
+            .unwrap_or_default();
+        let (text, finished) = match state {
+            S::Initial | S::SentUkeyClientInit | S::SentUkeyClientFinish => (
+                if code.is_empty() {
+                    gettext("Connecting over Bluetooth…")
+                } else {
+                    formatx!(gettext("Accept on the other device · code {}"), code)
+                        .unwrap_or_default()
+                },
+                false,
+            ),
+            S::SentPairedKeyEncryption | S::SentPairedKeyResult | S::SentIntroduction => (
+                formatx!(gettext("Accept on the other device · code {}"), code)
+                    .unwrap_or_default(),
+                false,
+            ),
+            S::SendingFiles => (
+                match link {
+                    Some(rqs_lib::TransferLink::PreparingWifi) => {
+                        gettext("Setting up a direct Wi-Fi connection…")
+                    }
+                    Some(rqs_lib::TransferLink::SwitchingToWifi) => {
+                        gettext("Connecting to the phone’s Wi-Fi…")
+                    }
+                    Some(rqs_lib::TransferLink::Bluetooth)
+                    | Some(rqs_lib::TransferLink::WifiFailed) => {
+                        gettext("Sending over Bluetooth (slow)…")
+                    }
+                    _ => gettext("Sending over direct Wi-Fi…"),
+                },
+                false,
+            ),
+            S::Finished => (gettext("Sent"), true),
+            S::Rejected => (gettext("Declined"), true),
+            S::Cancelled => (gettext("Cancelled"), true),
+            S::Disconnected => (gettext("Didn’t go through"), true),
+            _ => return,
+        };
+        let progress = if total > 0 {
+            acked as f64 / total as f64
+        } else {
+            0.0
+        };
+
+        let imp = self.imp();
+        {
+            let mut list = imp.api_transfers.borrow_mut();
+            list.retain(|(i, ..)| i != id);
+            list.insert(0, (id.to_string(), text, progress, finished));
+            list.truncate(4);
+        }
+        let transfers = imp.api_transfers.borrow().clone();
+        glib::spawn_future_local(async move {
+            if crate::dbus::get_connection().await.is_none() {
+                return;
+            }
+            let iface_ref = crate::dbus::packet_iface().await;
+            let mut iface = iface_ref.get_mut().await;
+            iface.transfers = transfers;
+            _ = iface.transfers_changed(iface_ref.signal_emitter()).await;
+        });
+    }
+
+    /// Something the panel applet asked for.
+    fn handle_api_command(&self, cmd: crate::dbus::ApiCommand) {
+        use crate::dbus::ApiCommand;
+        let imp = self.imp();
+        let service_up = imp
+            .root_stack
+            .visible_child_name()
+            .is_some_and(|n| n == "main_page");
+        match cmd {
+            ApiCommand::ShowWindow => self.present(),
+            ApiCommand::SendFiles(id) => self.send_files_to(id, None),
+            ApiCommand::SendText(id) => self.send_text_to(id),
+            ApiCommand::Search(on) => {
+                imp.applet_searching.set(on);
+                if !service_up {
+                    return;
+                }
+                if on {
+                    self.start_mdns_discovery(None);
+                } else if !self.is_visible()
+                    && !imp.is_recipients_dialog_opened.get()
+                    && imp.quick_send_window.borrow().is_none()
+                {
+                    self.stop_mdns_discovery();
+                }
+            }
+            ApiCommand::Cancel(id) => {
+                let mut guard = imp.rqs.blocking_lock();
+                if let Some(rqs) = guard.as_mut() {
+                    _ = rqs
+                        .message_sender
+                        .send(rqs_lib::channel::ChannelMessage {
+                            id,
+                            msg: rqs_lib::channel::Message::Lib {
+                                action: rqs_lib::channel::TransferAction::TransferCancel,
+                            },
+                        })
+                        .inspect_err(|err| tracing::error!(%err));
+                }
+            }
+        }
+    }
+
     fn close_quick_send(&self) {
         let win = self.imp().quick_send_window.borrow().clone();
         if let Some(win) = win {
@@ -2011,6 +2149,7 @@ impl Window {
                 win.start_mdns_discovery(None);
             } else if !win.imp().is_recipients_dialog_opened.get()
                 && win.imp().quick_send_window.borrow().is_none()
+                && !win.imp().applet_searching.get()
             {
                 win.stop_mdns_discovery();
             }
@@ -3091,6 +3230,32 @@ impl Window {
                 .borrow_mut()
                 .push(LoopingTaskHandle::Glib(handle));
 
+            // Requests from the COSMIC panel applet.
+            let handle = glib::spawn_future_local(clone!(
+                #[weak]
+                imp,
+                async move {
+                    let mut command_rx = {
+                        let iface_ref = dbus::packet_iface().await;
+                        iface_ref
+                            .get()
+                            .await
+                            .command_rx
+                            .clone()
+                            .lock_owned()
+                            .await
+                    };
+                    while let Some(cmd) = command_rx.recv().await {
+                        tracing::info!(?cmd, "Panel applet request");
+                        imp.obj().handle_api_command(cmd);
+                    }
+                }
+            ));
+            imp.dbus_async_tasks
+                .borrow_mut()
+                .push(LoopingTaskHandle::Glib(handle));
+            imp.obj().update_tray_devices();
+
             imp.settings
                 .connect_changed(None, move |settings, key| match key {
                     "device-visibility" | "device-name" => {
@@ -3515,6 +3680,10 @@ impl Window {
 
                         let id = &channel_message.id;
                         let client_msg = channel_message.msg.as_client_unchecked();
+
+                        if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Outbound) {
+                            imp.obj().update_api_transfer(id, client_msg);
+                        }
 
                         if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Inbound) {
                             if let Some(toast) = imp.connecting_toast.take() {

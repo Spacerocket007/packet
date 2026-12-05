@@ -8,12 +8,31 @@ use zbus::{Connection, object_server::InterfaceRef};
 
 use crate::config::{DBUS_API_NAME, DBUS_API_PATH};
 
+/// Something the panel applet asked the app to do.
+#[derive(Debug, Clone)]
+pub enum ApiCommand {
+    ShowWindow,
+    SendFiles(String),
+    SendText(String),
+    /// The applet's popup opened (true) or closed (false): look for devices
+    /// only while someone can see them.
+    Search(bool),
+    Cancel(String),
+}
+
 #[derive(Debug)]
 pub struct Packet {
     pub device_name: String,
     pub visibility: bool,
     visibility_tx: Arc<Mutex<Sender<bool>>>,
     pub visibility_rx: Arc<Mutex<Receiver<bool>>>,
+    /// Devices found nearby: (id, name).
+    pub nearby: Vec<(String, String)>,
+    /// Sends in progress or just done: (id, what's happening, progress 0..1,
+    /// finished).
+    pub transfers: Vec<(String, String, f64, bool)>,
+    command_tx: Sender<ApiCommand>,
+    pub command_rx: Arc<Mutex<Receiver<ApiCommand>>>,
 }
 
 #[zbus::interface(name = "io.github.nozwock.Packet1")]
@@ -40,6 +59,46 @@ impl Packet {
             .await
             .inspect_err(|err| tracing::warn!(%err));
     }
+
+    #[zbus(property)]
+    pub async fn nearby(&self) -> Vec<(String, String)> {
+        self.nearby.clone()
+    }
+
+    #[zbus(property)]
+    pub async fn transfers(&self) -> Vec<(String, String, f64, bool)> {
+        self.transfers.clone()
+    }
+
+    pub async fn show_window(&self) {
+        self.command(ApiCommand::ShowWindow).await;
+    }
+
+    pub async fn send_files(&self, id: String) {
+        self.command(ApiCommand::SendFiles(id)).await;
+    }
+
+    pub async fn send_text(&self, id: String) {
+        self.command(ApiCommand::SendText(id)).await;
+    }
+
+    pub async fn search(&self, on: bool) {
+        self.command(ApiCommand::Search(on)).await;
+    }
+
+    pub async fn cancel(&self, id: String) {
+        self.command(ApiCommand::Cancel(id)).await;
+    }
+}
+
+impl Packet {
+    async fn command(&self, cmd: ApiCommand) {
+        _ = self
+            .command_tx
+            .send(cmd)
+            .await
+            .inspect_err(|err| tracing::warn!(%err));
+    }
 }
 
 static CONNECTION: LazyLock<Mutex<Option<Connection>>> = LazyLock::new(|| Mutex::new(None));
@@ -58,6 +117,7 @@ pub async fn create_connection(
         Ok(conn.clone())
     } else {
         let (tx, rx) = channel::<bool>(1);
+        let (command_tx, command_rx) = channel::<ApiCommand>(8);
         let conn = zbus::connection::Builder::session()?
             .name(DBUS_API_NAME)?
             .serve_at(
@@ -67,6 +127,10 @@ pub async fn create_connection(
                     visibility,
                     visibility_tx: Arc::new(Mutex::new(tx)),
                     visibility_rx: Arc::new(Mutex::new(rx)),
+                    nearby: Vec::new(),
+                    transfers: Vec::new(),
+                    command_tx,
+                    command_rx: Arc::new(Mutex::new(command_rx)),
                 },
             )?
             .build()
