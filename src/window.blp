@@ -513,6 +513,10 @@ Adw.Dialog select_recipients_dialog {
             ScrolledWindow {
                 propagate-natural-height: true;
                 propagate-natural-width: true;
+                // Tall from the start: the sheet sizes itself when it opens,
+                // and a card that grows later (code, progress) would
+                // otherwise make the list scroll.
+                min-content-height: 440;
 
                 Adw.Clamp {
                     // Not setting them to the same value doesn't make

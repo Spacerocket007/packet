@@ -204,7 +204,7 @@ pub fn create_recipient_card(
         .build();
     let root_bin = adw::Bin::builder().child(&root_box).build();
 
-    let device_avatar = adw::Avatar::builder().show_initials(true).size(48).build();
+    let device_avatar = adw::Avatar::builder().show_initials(true).size(40).build();
     model_item
         .bind_property("device-name", &device_avatar, "text")
         .sync_create()
@@ -226,7 +226,6 @@ pub fn create_recipient_card(
         .halign(gtk::Align::Start)
         .wrap(true)
         .css_classes(["heading"])
-        .ellipsize(gtk::pango::EllipsizeMode::End)
         .build();
     model_item
         .bind_property("device-name", &title_label, "label")
