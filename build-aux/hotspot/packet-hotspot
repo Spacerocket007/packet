@@ -102,7 +102,7 @@ start)
         IFS='|' read -ra opts <<< "$widths"
         [ ${#opts[@]} -eq 0 ] && opts=("")
         for extra in "${opts[@]}"; do
-            printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nnoscan=1\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
+            printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
                 "$IF" "$ssid" "$mode" "$ch" "$pass" "$extra" > "$RUN/hostapd.conf"
             # -t -f: keep a timestamped log of phones joining (or failing to).
             : > "$RUN/hostapd.log"
@@ -117,10 +117,12 @@ start)
                 [ -f "$RUN/hostapd.pid" ] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null
                 rm -f "$RUN/hostapd.pid"
                 sleep 0.5
+            else
+                cp "$RUN/hostapd.log" "$RUN/hostapd-failed.log"
             fi
         done
     done
-    [ -n "$ok" ] || { grep -m3 -iE "fail|could not|busy" "$RUN/hostapd-failed.log" "$RUN/hostapd.log" >&2; stop; exit 1; }
+    [ -n "$ok" ] || { echo "hostapd did not start; last log:" >&2; tail -8 "$RUN/hostapd-failed.log" >&2 2>/dev/null; stop; exit 1; }
 
     ip addr add "$GW/24" dev "$IF"
     dnsmasq --interface="$IF" --bind-interfaces --except-interface=lo --port=0 --no-resolv \
