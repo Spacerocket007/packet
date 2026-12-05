@@ -36,7 +36,7 @@ To update later, run `git pull` and the same `flatpak-builder` command again.
 ## Requirements
 
 - **Bluetooth** turned on, on both devices.
-- For **fast transfers without a shared network**: a Wi-Fi card that can run a hotspot (most Intel and recent cards can). Open *Preferences → Without a Shared Network* and click **Set Up** once. It installs `hostapd`, `dnsmasq` and a small helper that starts the direct Wi-Fi link, and asks for your password.
+- For **fast transfers without a shared network**: a Wi-Fi card that can run a hotspot (most Intel and recent cards can). Packet offers a one-time setup on first start (also under *Preferences → Without a Shared Network → Set Up*). It asks for your password once to install `hostapd`, `dnsmasq` and a small helper that starts the direct Wi-Fi link.
 
 Without that setup, Packet still works over a shared Wi-Fi network with mDNS, like the original.
 
