@@ -107,7 +107,7 @@ start)
     ip addr add "$GW/24" dev "$IF"
     dnsmasq --interface="$IF" --bind-interfaces --except-interface=lo --port=0 --no-resolv \
         --dhcp-range=10.42.99.10,10.42.99.50,1h --pid-file="$RUN/dnsmasq.pid" || { stop; exit 1; }
-    width=$(iw dev "$IF" info | awk '/width:/ {print $2}')
+    width=$(iw dev "$IF" info | sed -n 's/.*width: \([0-9]*\) MHz.*/\1/p')
     echo "iface=$IF freq=$f width=${width:-?} gateway=$GW"
     ;;
 stop)
