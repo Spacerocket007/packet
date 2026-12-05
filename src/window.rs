@@ -2881,7 +2881,8 @@ impl Window {
             imp.settings.boolean("offline-transfers"),
             imp.settings.boolean("keep-wifi-during-transfers"),
         );
-        rqs_lib::set_prefer_direct(imp.settings.boolean("prefer-direct-wifi"));
+        // Direct connection on means direct Wi-Fi also on a shared network.
+        rqs_lib::set_prefer_direct(imp.settings.boolean("offline-transfers"));
 
         let is_device_visible = imp.settings.boolean("device-visibility");
         let device_name = self.get_device_name_state();

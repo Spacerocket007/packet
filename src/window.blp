@@ -695,11 +695,14 @@ Adw.PreferencesDialog preferences_dialog {
             description: _("Phones find this device over Bluetooth, then establish a direct Wi-Fi connection for the files");
 
             Adw.SwitchRow offline_transfers_switch {
-                title: _("Find Over Bluetooth");
-                subtitle: _("Receive from phones that aren’t on your Wi-Fi network");
+                title: _("Direct Connection");
+                subtitle: _("Works anywhere, no shared Wi-Fi needed. When off, only phones on your Wi-Fi network can send");
             }
 
+            // Follows the switch above now: one choice instead of two that
+            // read the same. Kept for the setting it is bound to.
             Adw.SwitchRow prefer_direct_switch {
+                visible: false;
                 title: _("Always Use Direct Wi-Fi");
                 subtitle: _("Also when both are on the same Wi-Fi network: faster than going through the router");
             }
