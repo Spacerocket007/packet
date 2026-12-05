@@ -20,3 +20,7 @@ _*build/
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Fast dev loop (build-aux/dev.sh)
+/_build/
+/.flatpak-dev/
