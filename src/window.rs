@@ -2340,6 +2340,7 @@ impl Window {
         dialog.add_response("setup", &gettext("Set Up"));
         dialog.set_response_appearance("setup", adw::ResponseAppearance::Suggested);
 
+        let parent = toast_widget.clone();
         let toast_widget = toast_widget.clone();
         dialog.connect_response(
             None,
@@ -2375,7 +2376,7 @@ impl Window {
                 }
             ),
         );
-        dialog.present(Some(&toast_widget));
+        dialog.present(Some(&parent));
     }
 
     fn restart_rqs_service(&self) -> glib::JoinHandle<()> {
