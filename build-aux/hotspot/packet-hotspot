@@ -33,7 +33,9 @@ stop() {
     # up in network menus) during a transfer.
     iw dev "$IF" del 2>/dev/null
     if [ -f "$RUN/reconnect" ]; then
-        nmcli device connect "$(cat "$RUN/reconnect")" >/dev/null 2>&1 &
+        # Hand the request to NetworkManager without waiting for it to
+        # finish (a background job would be killed with this script).
+        nmcli --wait 0 device connect "$(cat "$RUN/reconnect")" >/dev/null 2>&1
         rm -f "$RUN/reconnect"
     fi
 }
@@ -66,6 +68,11 @@ start)
         # Pause the 2.4 GHz connection for the transfer; "stop" restores it.
         echo "$W" > "$RUN/reconnect"
         nmcli device disconnect "$W" >/dev/null 2>&1 || iw dev "$W" disconnect
+        # Wait until the card has really left that network.
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            iw dev "$W" link | grep -q "Not connected" && break
+            sleep 0.3
+        done
         sleep 1
         list="5745 5180 $f"
     else
@@ -97,7 +104,8 @@ start)
         for extra in "${opts[@]}"; do
             printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
                 "$IF" "$ssid" "$mode" "$ch" "$pass" "$extra" > "$RUN/hostapd.conf"
-            if hostapd -B -P "$RUN/hostapd.pid" "$RUN/hostapd.conf" > "$RUN/hostapd.log" 2>&1; then
+            # -t -f: keep a timestamped log of phones joining (or failing to).
+            if hostapd -B -t -f "$RUN/hostapd.log" -P "$RUN/hostapd.pid" "$RUN/hostapd.conf"; then
                 ok=1; break 2
             fi
         done
