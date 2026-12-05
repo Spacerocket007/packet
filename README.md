@@ -1,9 +1,9 @@
 # <img src="data/icons/io.github.nozwock.Packet.svg" /> Packet
 
-A partial implementation of Google's Quick Share protocol that lets you send and receive files wirelessly from Android devices using Quick Share, or another device with Packet.
+Quick Share for Linux: send and receive files with Android phones, no shared Wi-Fi needed.
 
 <div align="center">
-    <img src="data/resources/screenshots/packet-receive.png" alt="screenshot" />
+    <img src="docs/screenshot.png" alt="Packet showing an incoming transfer from a phone" width="360" />
 </div>
 
 ## About this fork
