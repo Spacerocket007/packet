@@ -29,8 +29,9 @@ stop() {
         [ -f "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
         rm -f "$RUN/$p.pid"
     done
-    ip addr flush dev "$IF" 2>/dev/null
-    ip link set "$IF" down 2>/dev/null
+    # Remove the virtual interface too, so it only exists (and only shows
+    # up in network menus) during a transfer.
+    iw dev "$IF" del 2>/dev/null
     if [ -f "$RUN/reconnect" ]; then
         nmcli device connect "$(cat "$RUN/reconnect")" >/dev/null 2>&1 &
         rm -f "$RUN/reconnect"
