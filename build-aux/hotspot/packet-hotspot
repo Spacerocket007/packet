@@ -25,6 +25,9 @@ main_wifi() {
 }
 
 stop() {
+    # Also catch a hostapd/dnsmasq whose pid file got lost.
+    pkill -f "hostapd .*$RUN/hostapd.conf" 2>/dev/null
+    pkill -f "dnsmasq .*$RUN/dnsmasq.pid" 2>/dev/null
     for p in hostapd dnsmasq; do
         [ -f "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
         rm -f "$RUN/$p.pid"
