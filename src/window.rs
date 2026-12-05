@@ -110,6 +110,14 @@ mod imp {
         #[template_child]
         pub download_folder_pick_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub offline_transfers_switch: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub keep_wifi_switch: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub fast_transfer_setup_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub fast_transfer_setup_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub run_in_background_switch: TemplateChild<adw::SwitchRow>,
         pub run_in_background_switch_handler_id: RefCell<Option<glib::SignalHandlerId>>,
         #[template_child]
@@ -486,6 +494,63 @@ impl Window {
         imp.settings
             .bind("auto-start", &imp.auto_start_switch.get(), "active")
             .build();
+        imp.settings
+            .bind("offline-transfers", &imp.offline_transfers_switch.get(), "active")
+            .build();
+        imp.settings
+            .bind(
+                "keep-wifi-during-transfers",
+                &imp.keep_wifi_switch.get(),
+                "active",
+            )
+            .build();
+        imp.settings
+            .bind("offline-transfers", &imp.keep_wifi_switch.get(), "sensitive")
+            .get_only()
+            .build();
+        imp.settings.connect_changed(
+            Some("offline-transfers"),
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |settings, key| {
+                    tracing::info!(enabled = settings.boolean(key), "Setting transfers without a shared network");
+                    this.update_fast_transfer_setup_row();
+                    this.restart_rqs_service();
+                }
+            ),
+        );
+        imp.settings.connect_changed(
+            Some("keep-wifi-during-transfers"),
+            |settings, _| {
+                rqs_lib::set_offline_transfers(
+                    settings.boolean("offline-transfers"),
+                    settings.boolean("keep-wifi-during-transfers"),
+                );
+            },
+        );
+        imp.fast_transfer_setup_button.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |button| {
+                button.set_sensitive(false);
+                glib::spawn_future_local(clone!(
+                    #[weak]
+                    this,
+                    #[weak]
+                    button,
+                    async move {
+                        match crate::hotspot_setup::run().await {
+                            Ok(()) => tracing::info!("Hotspot helper installed"),
+                            Err(err) => tracing::error!(%err, "Hotspot helper setup failed"),
+                        }
+                        button.set_sensitive(true);
+                        this.update_fast_transfer_setup_row();
+                    }
+                ));
+            }
+        ));
+        self.update_fast_transfer_setup_row();
         imp.settings
             .bind(
                 "enable-nautilus-plugin",
@@ -2202,6 +2267,20 @@ impl Window {
         true
     }
 
+    /// Shows the "Set Up" row while the hotspot helper is missing.
+    fn update_fast_transfer_setup_row(&self) {
+        glib::spawn_future_local(clone!(
+            #[weak(rename_to = this)]
+            self,
+            async move {
+                let imp = this.imp();
+                let needed = imp.settings.boolean("offline-transfers")
+                    && !crate::hotspot_setup::is_ready().await;
+                imp.fast_transfer_setup_row.set_visible(needed);
+            }
+        ));
+    }
+
     fn restart_rqs_service(&self) -> glib::JoinHandle<()> {
         glib::spawn_future_local(clone!(
             #[weak(rename_to = this)]
@@ -2576,6 +2655,11 @@ impl Window {
 
     fn setup_rqs_service(&self) -> glib::JoinHandle<()> {
         let imp = self.imp();
+
+        rqs_lib::set_offline_transfers(
+            imp.settings.boolean("offline-transfers"),
+            imp.settings.boolean("keep-wifi-during-transfers"),
+        );
 
         let is_device_visible = imp.settings.boolean("device-visibility");
         let device_name = self.get_device_name_state();

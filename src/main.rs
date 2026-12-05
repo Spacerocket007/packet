@@ -4,6 +4,7 @@ mod config;
 mod constants;
 mod dbus;
 mod ext;
+mod hotspot_setup;
 mod monitors;
 mod objects;
 mod plugins;

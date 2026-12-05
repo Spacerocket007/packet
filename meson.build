@@ -75,6 +75,7 @@ meson.add_devenv(devenv)
 subdir('data')
 subdir('po')
 subdir('src')
+subdir('build-aux/hotspot')
 
 gnome.post_install(
   gtk_update_icon_cache: true,

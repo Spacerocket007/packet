@@ -579,6 +579,37 @@ Adw.PreferencesDialog preferences_dialog {
         }
 
         Adw.PreferencesGroup {
+            title: _("Without a Shared Network");
+            description: _("Phones find this device over Bluetooth, then send over a direct Wi-Fi link");
+
+            Adw.SwitchRow offline_transfers_switch {
+                title: _("Bluetooth and Direct Wi-Fi");
+                subtitle: _("Receive when not on the same network");
+            }
+
+            Adw.SwitchRow keep_wifi_switch {
+                title: _("Keep Wi-Fi Connected");
+                subtitle: _("Slower on 2.4 GHz networks. When off, Wi-Fi pauses during a transfer");
+            }
+
+            Adw.ActionRow fast_transfer_setup_row {
+                title: _("Direct Wi-Fi Needs Setup");
+                subtitle: _("One time, with your administrator password. Without it, transfers use Bluetooth only");
+                visible: false;
+
+                [suffix]
+                Button fast_transfer_setup_button {
+                    label: _("Set Up");
+                    valign: center;
+
+                    styles [
+                        "suggested-action",
+                    ]
+                }
+            }
+        }
+
+        Adw.PreferencesGroup {
             Adw.SwitchRow run_in_background_switch {
                 title: _("Run in Background");
                 subtitle: _("Allow running in the background");
