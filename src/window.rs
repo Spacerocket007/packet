@@ -181,6 +181,9 @@ mod imp {
 
         pub send_transfers_id_cache: Arc<Mutex<HashMap<String, SendRequestState>>>, // id, state
         pub receive_transfer_cache: Arc<Mutex<Option<ReceiveTransferCache>>>,
+        // "<phone> is connecting…", shown from the moment a phone taps this
+        // device until the request with the PIN arrives.
+        pub connecting_toast: RefCell<Option<adw::Toast>>,
 
         #[default(gio::NetworkMonitor::default())]
         pub network_monitor: gio::NetworkMonitor,
@@ -573,21 +576,7 @@ impl Window {
             #[weak(rename_to = this)]
             self,
             move |button| {
-                button.set_sensitive(false);
-                glib::spawn_future_local(clone!(
-                    #[weak]
-                    this,
-                    #[weak]
-                    button,
-                    async move {
-                        match crate::hotspot_setup::run().await {
-                            Ok(()) => tracing::info!("Hotspot helper installed"),
-                            Err(err) => tracing::error!(%err, "Hotspot helper setup failed"),
-                        }
-                        button.set_sensitive(true);
-                        this.update_fast_transfer_setup_row();
-                    }
-                ));
+                this.present_fast_transfer_setup_dialog(button.upcast_ref());
             }
         ));
         self.update_fast_transfer_setup_row();
@@ -2317,8 +2306,76 @@ impl Window {
                 let needed = imp.settings.boolean("offline-transfers")
                     && !crate::hotspot_setup::is_ready().await;
                 imp.fast_transfer_setup_row.set_visible(needed);
+
+                // First start: offer the setup once, if the window is shown
+                // (not when started in the background on login).
+                if needed
+                    && this.is_visible()
+                    && !imp.settings.boolean("fast-transfer-setup-offered")
+                {
+                    _ = imp
+                        .settings
+                        .set_boolean("fast-transfer-setup-offered", true);
+                    this.present_fast_transfer_setup_dialog(this.upcast_ref());
+                }
             }
         ));
+    }
+
+    /// Explains the one-time setup and why it asks for the password, then
+    /// runs it. `toast_widget` decides where the result toast shows.
+    fn present_fast_transfer_setup_dialog(&self, toast_widget: &gtk::Widget) {
+        let dialog = adw::AlertDialog::builder()
+            .heading(&gettext("Set Up Fast Transfers?"))
+            .body(&gettext(
+                "Receive files from your phone without being on the same Wi-Fi, \
+                over a direct Wi-Fi link, like AirDrop.\n\n\
+                This needs your password once, to install the small system \
+                tool that turns on that link. You won't be asked again.",
+            ))
+            .default_response("setup")
+            .close_response("later")
+            .build();
+        dialog.add_response("later", &gettext("Not Now"));
+        dialog.add_response("setup", &gettext("Set Up"));
+        dialog.set_response_appearance("setup", adw::ResponseAppearance::Suggested);
+
+        let toast_widget = toast_widget.clone();
+        dialog.connect_response(
+            None,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, response| {
+                    if response != "setup" {
+                        return;
+                    }
+                    let imp = this.imp();
+                    imp.fast_transfer_setup_button.set_sensitive(false);
+                    let toast_widget = toast_widget.clone();
+                    glib::spawn_future_local(clone!(
+                        #[weak]
+                        this,
+                        async move {
+                            let title = match crate::hotspot_setup::run().await {
+                                Ok(()) => {
+                                    tracing::info!("Hotspot helper installed");
+                                    gettext("Fast transfers are ready")
+                                }
+                                Err(err) => {
+                                    tracing::error!(%err, "Hotspot helper setup failed");
+                                    gettext("Setup didn't finish. You can retry it in Preferences.")
+                                }
+                            };
+                            add_toast(&toast_widget, adw::Toast::new(&title));
+                            this.imp().fast_transfer_setup_button.set_sensitive(true);
+                            this.update_fast_transfer_setup_row();
+                        }
+                    ));
+                }
+            ),
+        );
+        dialog.present(Some(&toast_widget));
     }
 
     fn restart_rqs_service(&self) -> glib::JoinHandle<()> {
@@ -2819,6 +2876,31 @@ impl Window {
 
                         let id = &channel_message.id;
                         let client_msg = channel_message.msg.as_client_unchecked();
+
+                        if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Inbound) {
+                            if let Some(toast) = imp.connecting_toast.take() {
+                                toast.dismiss();
+                            }
+                            if client_msg.state
+                                == Some(rqs_lib::TransferState::ReceivedConnectionRequest)
+                            {
+                                let name = client_msg
+                                    .metadata
+                                    .as_ref()
+                                    .and_then(|m| m.source.as_ref())
+                                    .map(|s| s.name.clone())
+                                    .unwrap_or_else(|| gettext("A device"));
+                                let toast = adw::Toast::builder()
+                                    .title(
+                                        formatx!(gettext("{} is connecting…"), name)
+                                            .unwrap_or_default(),
+                                    )
+                                    .timeout(20)
+                                    .build();
+                                imp.obj().add_toast(toast.clone());
+                                imp.connecting_toast.replace(Some(toast));
+                            }
+                        }
 
                         use rqs_lib::TransferState;
                         match client_msg

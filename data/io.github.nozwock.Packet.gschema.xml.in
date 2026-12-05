@@ -44,6 +44,10 @@
     <key name="enable-tray-icon" type="b">
       <default>false</default>
     </key>
+    <key name="fast-transfer-setup-offered" type="b">
+      <default>false</default>
+      <summary>Whether the fast transfer setup was offered on first start</summary>
+    </key>
     <key name="offline-transfers" type="b">
       <default>true</default>
       <summary>Receive over Bluetooth and a direct Wi-Fi link when not on the same network</summary>
