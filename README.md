@@ -6,23 +6,38 @@ A partial implementation of Google's Quick Share protocol that lets you send and
     <img src="data/resources/screenshots/packet-receive.png" alt="screenshot" />
 </div>
 
+## About this fork
+
+This is a fork of [nozwock/packet][upstream] that can receive from a phone **without a shared Wi-Fi network**: the phone finds the laptop over Bluetooth, then both move to a direct 5 GHz Wi-Fi link for the transfer (about 40–60 MB/s). The PIN and the Accept step stay the same, and your normal Wi-Fi comes back on its own after the transfer.
+
 ## Installation
 
-[![flathub-installs-badge]][flathub]
+This version isn't on Flathub, so you build it from this repository with `flatpak-builder`:
 
-<a href="https://flathub.org/apps/details/io.github.nozwock.Packet">
-<img src="https://flathub.org/api/badge?svg&locale=en&dark" width="190px" />
-</a>
+```sh
+git clone https://github.com/Spacerocket007/packet
+cd packet
+flatpak-builder --user --install --install-deps-from=flathub --force-clean \
+    build-flatpak build-aux/io.github.nozwock.Packet.Devel.json
+flatpak run io.github.nozwock.Packet.Devel
+```
 
-#### Nightly
-Nightly Flatpak builds are available from [here][nightly-build].
+`flatpak-builder` comes from your distribution (`flatpak-builder` on Debian/Ubuntu, Fedora and Arch), and Flathub must be added as a remote. The first build takes a while because it downloads the GNOME SDK.
 
----
-
-Third-party packages are also available on the [AUR] and [nixpkgs].
+To update later, run `git pull` and the same `flatpak-builder` command again.
 
 ## Requirements
-Since only the Wi-Fi LAN medium is implemented, Packet requires Bluetooth to be enabled and the devices to be connected to a Wi-Fi network with mDNS.
+
+- **Bluetooth** turned on, on both devices.
+- For **fast transfers without a shared network**: a Wi-Fi card that can run a hotspot (most Intel and recent cards can). Open *Preferences → Without a Shared Network* and click **Set Up** once. It installs `hostapd`, `dnsmasq` and a small helper that starts the direct Wi-Fi link, and asks for your password.
+
+Without that setup, Packet still works over a shared Wi-Fi network with mDNS, like the original.
+
+### Known limitations
+
+- **Sending from the laptop to a phone** still goes through the shared Wi-Fi network and can be slow. Receiving is the fast direction.
+- While a fast transfer runs on a laptop connected to a 2.4 GHz network, the Wi-Fi connection pauses for a few seconds so the direct link can use 5 GHz. Turn on *Keep Wi-Fi Connected* to avoid that, at the cost of speed.
+- The phone may show a Bluetooth pairing request; you can ignore it.
 
 ## Translations
 
@@ -87,6 +102,7 @@ Packet exposes a session D-Bus interface for external integrations (e.g. desktop
 The interface can be introspected from a running instance of Packet using tools like [D-spy].
 
 ## Acknowledgments
+- [nozwock][upstream] for Packet itself; this fork only adds offline transfers.
 - [Dominik Baran][dominik] for creating the icon and working on the app's design.
 - [NearDrop][neardrop] for reverse-engineering the closed-source Quick Share implementation in Android's GMS.
 - [rquickshare] for their internal Rust implementation of the Quick Share protocol.
@@ -97,14 +113,10 @@ Packet follows the [GNOME Code of Conduct][gnome-coc].
 [d-spy]: https://flathub.org/en/apps/org.gnome.dspy
 [poedit]: https://poedit.net/
 [gtranslator]: https://wiki.gnome.org/Apps/Gtranslator
-[nightly-build]: https://nightly.link/nozwock/packet/workflows/ci/main?preview
 [translation-platform]: https://hosted.weblate.org/engage/packet/
 [translation-status-widget]: https://hosted.weblate.org/widget/packet/multi-auto.svg
 [dominik]: https://gitlab.gnome.org/wallaby
 [neardrop]: https://github.com/grishka/NearDrop/
 [rquickshare]: https://github.com/Martichou/rquickshare/
-[nixpkgs]: https://search.nixos.org/packages?query=packet#show=packet
-[aur]: https://aur.archlinux.org/packages/packet
-[flathub]: https://flathub.org/apps/details/io.github.nozwock.Packet
-[flathub-installs-badge]: https://img.shields.io/badge/dynamic/json?label=Installs&url=https%3A%2F%2Fflathub.org%2Fapi%2Fv2%2Fstats%2Fio.github.nozwock.Packet&query=%24.installs_total&logo=flathub&color=007ec6
+[upstream]: https://github.com/nozwock/packet
 [gnome-coc]: https://conduct.gnome.org/
