@@ -25,7 +25,16 @@ sdk_build() {
         --env=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-Clink-arg=-fuse-ld=/usr/lib/sdk/rust-stable/bin/mold \
         "$APPDIR" "$@"
 }
-sdk_run() { flatpak-builder --run "$APPDIR" "$MANIFEST" "$@"; }
+# The app runs with the manifest's permissions, plus the display passed in
+# explicitly (fallback-x11 can leave it without one under flatpak build).
+sdk_run() {
+    mapfile -t PERMS < <(python3 -c 'import json,sys
+for a in json.load(open(sys.argv[1]))["finish-args"]:
+    print("--socket=x11" if a == "--socket=fallback-x11" else a)' "$MANIFEST")
+    flatpak build --with-appdir --allow=devel "${PERMS[@]}" \
+        --env=WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" --env=DISPLAY="${DISPLAY:-:0}" \
+        "$APPDIR" "$@"
+}
 
 case "${1:-build}" in
 build)
