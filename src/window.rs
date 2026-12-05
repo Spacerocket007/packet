@@ -2250,9 +2250,12 @@ impl Window {
             .filter_map(|it| it.ok())
         {
             use rqs_lib::TransferState;
-            match model_item
-                .event()
-                .unwrap()
+            // A request that never got going (the phone wasn't reachable)
+            // has no event yet.
+            let Some(event) = model_item.event() else {
+                continue;
+            };
+            match event
                 .msg
                 .as_client_unchecked()
                 .state

@@ -181,6 +181,25 @@ impl Application {
     }
 
     fn setup_gactions(&self) {
+        // Ctrl+C in a terminal, or the session ending: quit the normal way,
+        // so the Bluetooth name and Wi-Fi are put back before exiting.
+        for signum in [2 /* SIGINT */, 15 /* SIGTERM */] {
+            glib::unix_signal_add_local(
+                signum,
+                clone!(
+                    #[weak(rename_to = app)]
+                    self,
+                    #[upgrade_or]
+                    glib::ControlFlow::Break,
+                    move || {
+                        tracing::info!(signum, "Quitting on signal");
+                        app.activate_action("quit", None);
+                        glib::ControlFlow::Break
+                    }
+                ),
+            );
+        }
+
         // Quit
         let action_quit = gio::ActionEntry::builder("quit")
             .activate(move |app: &Self, _, _| {
