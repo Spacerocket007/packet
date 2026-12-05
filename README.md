@@ -8,14 +8,24 @@ Quick Share for Linux: send and receive files with Android phones, no shared Wi-
 
 ## About this fork
 
-**Quick Share that just works, like AirDrop.** Pick your laptop in Quick Share on your Android phone, check the PIN, hit Accept, done.
+**Quick Share between Android and Linux, in both directions, without a shared network.** Check the code, accept, done.
 
 - **No pairing.** The phone and laptop never need to be paired over Bluetooth beforehand.
-- **No shared Wi-Fi.** The devices don't have to be on the same network, or on any network at all. It works offline, at home, on the train, anywhere.
-- **Fast.** The phone finds the laptop over Bluetooth, then both switch to a direct 5 GHz Wi-Fi link for the transfer itself: about 40–60 MB/s, so a 90 MB video takes under two seconds.
+- **No shared Wi-Fi.** The devices don't have to be on the same network, or on any network at all. It works offline: at home, on the train, anywhere.
+- **Fast.** Devices find each other over Bluetooth, then establish a direct 5 GHz Wi-Fi connection for the files: about 40–70 MB/s, so a 2 GB file takes around half a minute.
 - **Your Wi-Fi stays yours.** If the laptop is connected to a network, it reconnects on its own after the transfer.
 
-The PIN and the Accept step stay, so nobody can send you files without you seeing them first. This is a fork of [nozwock/packet][upstream].
+The code check and the Accept step stay, so nobody can send you files without you seeing them first. This is a fork of [nozwock/packet][upstream].
+
+### Receiving from a phone
+
+On the phone, share a file with Quick Share and pick the laptop. Compare the code, accept on the laptop, and the file lands in your Downloads folder.
+
+### Sending to a phone
+
+Open Packet with the phone unlocked and its Quick Share visibility set to *Everyone*. The phone shows up under **Nearby** on the main screen within a few seconds. Tap it, pick files, and accept on the phone. You can also drop files on the window first and press **Send To…**.
+
+While a send gets going, the device card says what is happening: connecting over Bluetooth, waiting for you to accept, setting up the direct Wi-Fi connection, then the time left.
 
 ## Installation
 
@@ -33,11 +43,14 @@ flatpak run io.github.nozwock.Packet.Devel
 
 To update later, run `git pull` and the same `flatpak-builder` command again.
 
+For development, `build-aux/dev.sh build` and `build-aux/dev.sh run` rebuild only what changed (seconds instead of minutes) and run the result without installing it.
+
 ## Requirements
 
 - **Bluetooth** turned on, on both devices.
-- For **fast transfers without a shared network**: a Wi-Fi card that can run a hotspot (most Intel and recent cards can). Packet offers a one-time setup on first start (also under *Preferences → Without a Shared Network → Set Up*). It asks for your password once to install `hostapd`, `dnsmasq` and a small helper that starts the direct Wi-Fi link.
+- **NetworkManager**, which Packet uses to join the phone's direct Wi-Fi network when sending.
+- For **receiving without a shared network**: a Wi-Fi card that can run a hotspot (most Intel and recent cards can). Packet offers a one-time setup on first start (also under *Preferences → Without a Shared Network*). It asks for your password once to install `hostapd`, `dnsmasq` and a small helper that starts the direct Wi-Fi connection.
 
-Without that setup, Packet still works over a shared Wi-Fi network with mDNS, like the original.
+Without that setup, receiving still works over a shared Wi-Fi network, like the original, or over Bluetooth alone (slow). Turning off *Direct Connection* in Preferences limits Packet to devices on your Wi-Fi network.
 
 [upstream]: https://github.com/nozwock/packet
