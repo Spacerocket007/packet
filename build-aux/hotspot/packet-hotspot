@@ -102,15 +102,25 @@ start)
         IFS='|' read -ra opts <<< "$widths"
         [ ${#opts[@]} -eq 0 ] && opts=("")
         for extra in "${opts[@]}"; do
-            printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
+            printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nnoscan=1\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
                 "$IF" "$ssid" "$mode" "$ch" "$pass" "$extra" > "$RUN/hostapd.conf"
             # -t -f: keep a timestamped log of phones joining (or failing to).
+            : > "$RUN/hostapd.log"
             if hostapd -B -t -f "$RUN/hostapd.log" -P "$RUN/hostapd.pid" "$RUN/hostapd.conf"; then
-                ok=1; break 2
+                # hostapd can go to the background before the hotspot is
+                # really on the air: wait for AP-ENABLED.
+                for _ in $(seq 1 20); do
+                    grep -q "AP-ENABLED" "$RUN/hostapd.log" && { ok=1; break 3; }
+                    sleep 0.25
+                done
+                cp "$RUN/hostapd.log" "$RUN/hostapd-failed.log"
+                [ -f "$RUN/hostapd.pid" ] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null
+                rm -f "$RUN/hostapd.pid"
+                sleep 0.5
             fi
         done
     done
-    [ -n "$ok" ] || { grep -m3 -iE "fail|could not" "$RUN/hostapd.log" >&2; stop; exit 1; }
+    [ -n "$ok" ] || { grep -m3 -iE "fail|could not|busy" "$RUN/hostapd-failed.log" "$RUN/hostapd.log" >&2; stop; exit 1; }
 
     ip addr add "$GW/24" dev "$IF"
     dnsmasq --interface="$IF" --bind-interfaces --except-interface=lo --port=0 --no-resolv \
