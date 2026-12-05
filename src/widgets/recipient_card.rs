@@ -248,13 +248,12 @@ pub fn create_recipient_card(
         .halign(gtk::Align::Start)
         .wrap(true)
         .visible(false)
-        .margin_top(4)
+        .valign(gtk::Align::Center)
         .css_classes(["pin-code"])
         .build();
     main_box.append(&title_label);
     main_box.append(&result_label);
     main_box.append(&unavailability_label);
-    main_box.append(&pincode_label);
 
     model_item.connect_transfer_state_notify(clone!(
         #[weak]
@@ -311,6 +310,9 @@ pub fn create_recipient_card(
     let id = model_item.endpoint_info().id.clone();
 
     root_box.append(&adw::Bin::builder().hexpand(true).build());
+    // The code sits beside the name rather than under it, so the card keeps
+    // its height and the list doesn't start scrolling.
+    root_box.append(&pincode_label);
 
     let retry_button = gtk::Button::builder()
         .valign(gtk::Align::Center)
@@ -465,7 +467,7 @@ pub fn create_recipient_card(
                         cancel_transfer_button.set_visible(true);
 
                         result_label.set_visible(true);
-                        result_label.set_label(&gettext("Accept on the other device and check the code"));
+                        result_label.set_label(&gettext("Accept on the other device"));
                         result_label.set_css_classes(&["accent"]);
 
                         pincode_label.set_visible(true);
