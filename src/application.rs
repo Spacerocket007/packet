@@ -81,6 +81,10 @@ mod imp {
             // Set icons for shell
             gtk::Window::set_default_icon_name(APP_ID);
 
+            // The redesign is built for a dark window; follow the system
+            // only if it asks for light explicitly.
+            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::PreferDark);
+
             app.setup_css();
             app.setup_gactions();
             app.setup_accels();

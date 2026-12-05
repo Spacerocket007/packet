@@ -225,7 +225,7 @@ pub fn create_recipient_card(
     let title_label = gtk::Label::builder()
         .halign(gtk::Align::Start)
         .wrap(true)
-        .css_classes(["title-4"])
+        .css_classes(["heading"])
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .build();
     model_item
@@ -248,7 +248,8 @@ pub fn create_recipient_card(
         .halign(gtk::Align::Start)
         .wrap(true)
         .visible(false)
-        .css_classes(["dimmed", "monospace"])
+        .margin_top(4)
+        .css_classes(["pin-code"])
         .build();
     main_box.append(&title_label);
     main_box.append(&result_label);
@@ -461,13 +462,13 @@ pub fn create_recipient_card(
                         cancel_transfer_button.set_visible(true);
 
                         result_label.set_visible(true);
-                        result_label.set_label(&gettext("Requested"));
+                        result_label.set_label(&gettext("Accept on the other device and check the code"));
                         result_label.set_css_classes(&["accent"]);
 
                         pincode_label.set_visible(true);
                         pincode_label.set_label(
                             &formatx!(
-                                gettext("Code: {}"),
+                                gettext("{}"),
                                 client_msg
                                     .metadata
                                     .as_ref()

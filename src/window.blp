@@ -215,35 +215,57 @@ template $Window: Adw.ApplicationWindow {
                                     Adw.StatusPage main_nav_content {
                                         vexpand: true;
                                         hexpand: true;
-                                        icon-name: "io.github.nozwock.Packet";
-                                        title: _("Packet");
-                                        description: _("Add, or drop a file to send");
 
-                                        styles [
-                                            "icon-dropshadow",
-                                        ]
-
-                                        child: Box {
+                                        child: Box drop_zone {
                                             orientation: vertical;
                                             spacing: 12;
                                             halign: center;
+                                            width-request: 320;
 
-                                            Button main_add_files_button {
-                                                label: _("Add Files");
+                                            styles [
+                                                "drop-zone",
+                                            ]
+
+                                            Image {
+                                                icon-name: "document-send-symbolic";
+                                                pixel-size: 40;
 
                                                 styles [
-                                                    "pill",
-                                                    "suggested-action",
-                                                    "accent",
+                                                    "dimmed",
                                                 ]
                                             }
 
-                                            Button main_share_text_button {
-                                                label: _("Share Text");
+                                            Label {
+                                                label: _("Drop files to send");
 
                                                 styles [
-                                                    "pill",
+                                                    "title-3",
                                                 ]
+                                            }
+
+                                            Label {
+                                                label: _("or");
+
+                                                styles [
+                                                    "dimmed",
+                                                ]
+                                            }
+
+                                            Box {
+                                                spacing: 8;
+                                                halign: center;
+
+                                                Button main_add_files_button {
+                                                    label: _("Choose Files");
+
+                                                    styles [
+                                                        "suggested-action",
+                                                    ]
+                                                }
+
+                                                Button main_share_text_button {
+                                                    label: _("Text");
+                                                }
                                             }
                                         };
                                     }
@@ -534,7 +556,8 @@ Adw.Dialog select_recipients_dialog {
                             margin-bottom: 12;
 
                             styles [
-                                "boxed-list",
+                                "boxed-list-separate",
+                                "device-list",
                             ]
                         }
                     }

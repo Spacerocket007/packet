@@ -11,3 +11,36 @@
   padding: 6px;
   border: 1px solid var(--border-color);
 }
+/* Redesign: one mint accent, calm dark surfaces */
+:root {
+  --accent-bg-color: #3DDC97;
+  --accent-fg-color: #0E1A14;
+  --accent-color: #3DDC97;
+}
+
+.drop-zone {
+  padding: 28px 24px;
+  border: 2px dashed alpha(var(--window-fg-color), 0.18);
+  border-radius: 16px;
+  background: alpha(var(--window-fg-color), 0.03);
+}
+
+.drop-zone button {
+  border-radius: 10px;
+  min-height: 34px;
+  padding: 0 16px;
+}
+
+.device-list > row {
+  border-radius: 14px;
+}
+
+.pin-code {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  font-feature-settings: "tnum";
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: alpha(var(--window-fg-color), 0.06);
+}
