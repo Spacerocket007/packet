@@ -48,6 +48,10 @@
       <default>true</default>
       <summary>Receive over Bluetooth and a direct Wi-Fi link when not on the same network</summary>
     </key>
+    <key name="prefer-direct-wifi" type="b">
+      <default>true</default>
+      <summary>Don't announce on the local network, so phones always send over the direct Wi-Fi link</summary>
+    </key>
     <key name="keep-wifi-during-transfers" type="b">
       <default>false</default>
       <summary>Keep a 2.4 GHz Wi-Fi connection during transfers instead of pausing it for 5 GHz</summary>

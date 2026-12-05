@@ -112,6 +112,8 @@ mod imp {
         #[template_child]
         pub offline_transfers_switch: TemplateChild<adw::SwitchRow>,
         #[template_child]
+        pub prefer_direct_switch: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub keep_wifi_switch: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub fast_transfer_setup_row: TemplateChild<adw::ActionRow>,
@@ -508,6 +510,24 @@ impl Window {
             .bind("offline-transfers", &imp.keep_wifi_switch.get(), "sensitive")
             .get_only()
             .build();
+        imp.settings
+            .bind("prefer-direct-wifi", &imp.prefer_direct_switch.get(), "active")
+            .build();
+        imp.settings
+            .bind("offline-transfers", &imp.prefer_direct_switch.get(), "sensitive")
+            .get_only()
+            .build();
+        imp.settings.connect_changed(
+            Some("prefer-direct-wifi"),
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |settings, key| {
+                    tracing::info!(enabled = settings.boolean(key), "Setting direct Wi-Fi preference");
+                    this.restart_rqs_service();
+                }
+            ),
+        );
         imp.settings.connect_changed(
             Some("offline-transfers"),
             clone!(
@@ -2660,6 +2680,7 @@ impl Window {
             imp.settings.boolean("offline-transfers"),
             imp.settings.boolean("keep-wifi-during-transfers"),
         );
+        rqs_lib::set_prefer_direct(imp.settings.boolean("prefer-direct-wifi"));
 
         let is_device_visible = imp.settings.boolean("device-visibility");
         let device_name = self.get_device_name_state();
