@@ -35,8 +35,17 @@ stop() {
     if [ -f "$RUN/reconnect" ]; then
         # Hand the request to NetworkManager without waiting for it to
         # finish (a background job would be killed with this script).
-        ip link set "$(cat "$RUN/reconnect")" up 2>/dev/null
-        nmcli --wait 0 device connect "$(cat "$RUN/reconnect")" >/dev/null 2>&1
+        w=$(cat "$RUN/reconnect")
+        ip link set "$w" up 2>/dev/null
+        # "disconnect" turned autoconnect off for the device: turn it back on,
+        # so NetworkManager reconnects as soon as the device is ready...
+        nmcli device set "$w" autoconnect yes >/dev/null 2>&1
+        # ...and ask for it directly once NetworkManager sees it again.
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            nmcli -t -f DEVICE,STATE device | grep -q "^$w:unavailable" || break
+            sleep 0.3
+        done
+        nmcli --wait 0 device connect "$w" >/dev/null 2>&1
         rm -f "$RUN/reconnect"
     fi
 }
