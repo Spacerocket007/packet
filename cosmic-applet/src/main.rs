@@ -42,6 +42,17 @@ enum Message {
     Done,
 }
 
+type Column<'a> = cosmic::iced::widget::Column<'a, Message, cosmic::Theme, cosmic::Renderer>;
+type Row<'a> = cosmic::iced::widget::Row<'a, Message, cosmic::Theme, cosmic::Renderer>;
+
+fn col<'a>() -> Column<'a> {
+    widget::column(Vec::<Element<'a, Message>>::new())
+}
+
+fn row<'a>() -> Row<'a> {
+    widget::row(Vec::<Element<'a, Message>>::new())
+}
+
 /// Runs a call to Packet in the background, then refreshes.
 fn run<F>(f: F) -> Task<Message>
 where
@@ -142,7 +153,7 @@ impl Application for PacketApplet {
     }
 
     fn view_window(&self, _id: Id) -> Element<'_, Message> {
-        let mut content = widget::column().spacing(12).padding(16);
+        let mut content = col().spacing(12).padding(16);
 
         if !self.state.running {
             content = content
@@ -153,11 +164,11 @@ impl Application for PacketApplet {
         }
 
         // Header: who we are, and whether others can see us.
-        let header = widget::row()
+        let header = row()
             .spacing(12)
             .align_y(Alignment::Center)
             .push(
-                widget::column()
+                col()
                     .width(Length::Fill)
                     .push(widget::text::title4("Packet"))
                     .push(widget::text::caption(format!(
@@ -181,15 +192,17 @@ impl Application for PacketApplet {
         content = content
             .push(widget::divider::horizontal::default())
             .push(
-                widget::row()
-                    .push(widget::horizontal_space())
-                    .push(widget::button::text("Open Packet").on_press(Message::OpenPacket)),
+                widget::container(
+                    widget::button::text("Open Packet").on_press(Message::OpenPacket),
+                )
+                .width(Length::Fill)
+                .align_x(cosmic::iced::alignment::Horizontal::Right),
             );
 
         self.core.applet.popup_container(content).into()
     }
 
-    fn style(&self) -> Option<cosmic::iced_runtime::Appearance> {
+    fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
     }
 }
@@ -211,7 +224,7 @@ impl PacketApplet {
     fn device_card<'a>(&'a self, id: &'a str, name: &'a str) -> Element<'a, Message> {
         let transfer = self.state.transfers.iter().find(|(t, ..)| t == id);
 
-        let mut top = widget::row()
+        let mut top = row()
             .spacing(10)
             .align_y(Alignment::Center)
             .push(widget::icon::from_name("phone-symbolic").size(24))
@@ -226,7 +239,7 @@ impl PacketApplet {
                 .push(widget::button::standard("Text").on_press(Message::SendText(id.to_string())));
         }
 
-        let mut card = widget::column().spacing(8).push(top);
+        let mut card = col().spacing(8).push(top);
         if let Some((_, text, progress, finished)) = transfer {
             card = card.push(widget::text::caption(text.as_str()));
             if !finished && *progress > 0.0 {
