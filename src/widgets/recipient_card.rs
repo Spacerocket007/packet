@@ -114,11 +114,12 @@ fn emit_send_request(win: &Window, model_item: &SendRequestState) {
         async move {
             // FIXME: Set Failed state on Err and update UI on Failed state change
             // model_item.set_transfer_state(TransferState::Failed);
-            payload_sender
-                .lock()
-                .await
-                .as_mut()
-                .expect("RQS .payload_sender must be set")
+            let mut guard = payload_sender.lock().await;
+            let Some(sender) = guard.as_mut() else {
+                tracing::error!("Packet's service isn't running, can't send");
+                return;
+            };
+            _ = sender
                 .send(rqs_lib::SendInfo {
                     id: endpoint_info.id.clone(),
                     name: endpoint_info
@@ -133,7 +134,7 @@ fn emit_send_request(win: &Window, model_item: &SendRequestState) {
                     ob: outbound_payload,
                 })
                 .await
-                .unwrap();
+                .inspect_err(|err| tracing::error!(%err, "Couldn't start the send"));
         }
     ));
 }
@@ -273,8 +274,27 @@ pub fn create_recipient_card(
             };
             if model_item.transfer_state() == TransferState::Connecting {
                 result_label.set_visible(true);
-                result_label.set_label(&gettext("Connecting over Bluetooth…"));
+                result_label.set_label(&crate::window::connecting_text());
                 result_label.set_css_classes(&["accent"]);
+                // Counts the seconds, so a slow phone never looks frozen.
+                glib::timeout_add_seconds_local(
+                    1,
+                    clone!(
+                        #[weak]
+                        model_item,
+                        #[weak]
+                        result_label,
+                        #[upgrade_or]
+                        glib::ControlFlow::Break,
+                        move || {
+                            if model_item.transfer_state() != TransferState::Connecting {
+                                return glib::ControlFlow::Break;
+                            }
+                            result_label.set_label(&crate::window::connecting_text());
+                            glib::ControlFlow::Continue
+                        }
+                    ),
+                );
             };
 
             // Prevent exiting the recipients view until all transfers

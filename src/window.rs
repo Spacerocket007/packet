@@ -198,6 +198,12 @@ mod imp {
         // The panel applet has talked to us: closing the window then hides
         // it to the panel instead of quitting.
         pub applet_seen: Cell<bool>,
+        /// Sends still reaching the phone: their text counts the seconds.
+        pub api_connecting: RefCell<std::collections::HashSet<String>>,
+        pub api_connecting_timer: Cell<bool>,
+        /// Sends from the panel, kept for one automatic retry when the phone
+        /// couldn't be reached: send, retried already.
+        pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -1948,7 +1954,7 @@ impl Window {
         let (text, finished) = match state {
             S::Initial | S::SentUkeyClientInit | S::SentUkeyClientFinish => (
                 if code.is_empty() {
-                    gettext("Connecting over Bluetooth…")
+                    connecting_text()
                 } else {
                     formatx!(gettext("Accept on the other device · code {}"), code)
                         .unwrap_or_default()
@@ -1986,12 +1992,54 @@ impl Window {
             S::Disconnected => (gettext("Didn’t go through"), true),
             _ => return,
         };
+        let imp = self.imp();
+        let still_connecting = matches!(
+            state,
+            S::Initial | S::SentUkeyClientInit | S::SentUkeyClientFinish
+        ) && code.is_empty();
+        // Failed before the phone ever showed the code: it was never reached.
+        let never_reached = matches!(state, S::Disconnected)
+            && imp.api_connecting.borrow().contains(id);
+        if still_connecting {
+            imp.api_connecting.borrow_mut().insert(id.to_string());
+            self.start_connecting_timer();
+        } else {
+            imp.api_connecting.borrow_mut().remove(id);
+        }
+        let mut text = text;
+        if never_reached {
+            // One more go on its own: the phone often answers the second time
+            // (a new Bluetooth address, the screen woke up).
+            let retry = imp
+                .quiet_sends
+                .borrow_mut()
+                .get_mut(id)
+                .filter(|(_, retried)| !retried)
+                .map(|(send, retried)| {
+                    *retried = true;
+                    send.clone()
+                });
+            if let Some(send) = retry {
+                tracing::info!(id, "Couldn't reach the phone, trying once more");
+                imp.api_connecting.borrow_mut().insert(id.to_string());
+                self.set_api_transfer(id, gettext("Didn’t reach the phone, trying again…"), 0.0, false);
+                self.queue_send(send);
+                return;
+            }
+            text = gettext("Couldn’t reach the phone · unlock it, keep it close and try again");
+        }
+        if finished {
+            imp.quiet_sends.borrow_mut().remove(id);
+        }
         let progress = if total > 0 {
             acked as f64 / total as f64
         } else {
             0.0
         };
+        self.set_api_transfer(id, text, progress, finished);
+    }
 
+    fn set_api_transfer(&self, id: &str, text: String, progress: f64, finished: bool) {
         let imp = self.imp();
         {
             let mut list = imp.api_transfers.borrow_mut();
@@ -1999,6 +2047,45 @@ impl Window {
             list.insert(0, (id.to_string(), text, progress, finished));
             list.truncate(4);
         }
+        self.publish_api_transfers();
+    }
+
+    /// Counts the seconds on sends still reaching the phone, so they never
+    /// look frozen.
+    fn start_connecting_timer(&self) {
+        let imp = self.imp();
+        if imp.api_connecting_timer.replace(true) {
+            return;
+        }
+        glib::timeout_add_seconds_local(
+            1,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    let imp = this.imp();
+                    let ids = imp.api_connecting.borrow().clone();
+                    if ids.is_empty() {
+                        imp.api_connecting_timer.set(false);
+                        return glib::ControlFlow::Break;
+                    }
+                    let text = connecting_text();
+                    for (i, t, ..) in imp.api_transfers.borrow_mut().iter_mut() {
+                        if ids.contains(i) {
+                            *t = text.clone();
+                        }
+                    }
+                    this.publish_api_transfers();
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
+    }
+
+    fn publish_api_transfers(&self) {
+        let imp = self.imp();
         let transfers = imp.api_transfers.borrow().clone();
         glib::spawn_future_local(async move {
             if crate::dbus::get_connection().await.is_none() {
@@ -2157,6 +2244,9 @@ impl Window {
 
     /// The file picker on its own (no window), then a send to `id`.
     fn pick_and_send_quietly(&self, id: String) {
+        // The device as it was when clicked: picking files can take a while,
+        // and the list may change meanwhile.
+        let info = self.imp().nearby.borrow().iter().find(|it| it.id == id).cloned();
         gtk::FileDialog::new().open_multiple(
             None::<&gtk::Window>,
             None::<&gio::Cancellable>,
@@ -2173,8 +2263,14 @@ impl Window {
                         .filter_map(|f| f.path())
                         .map(|p| p.to_string_lossy().into_owned())
                         .collect();
-                    if !paths.is_empty() {
-                        this.send_quietly(&id, rqs_lib::OutboundPayload::Files(paths));
+                    if paths.is_empty() {
+                        return;
+                    }
+                    let payload = rqs_lib::OutboundPayload::Files(paths);
+                    let now = this.imp().nearby.borrow().iter().find(|it| it.id == id).cloned();
+                    match now.or(info.clone()) {
+                        Some(info) => this.send_quietly_to(info, payload),
+                        None => this.send_quietly(&id, payload),
                     }
                 }
             ),
@@ -2207,15 +2303,46 @@ impl Window {
     /// the progress (the same events feed it).
     fn send_quietly(&self, id: &str, payload: rqs_lib::OutboundPayload) {
         let imp = self.imp();
+        let info = imp.nearby.borrow().iter().find(|it| it.id == id).cloned();
+        let Some(info) = info else {
+            tracing::warn!(id, "Not nearby any more");
+            self.set_api_transfer(
+                id,
+                gettext("The phone isn’t nearby any more · open the menu to look again"),
+                0.0,
+                true,
+            );
+            return;
+        };
+        self.send_quietly_to(info, payload);
+    }
+
+    fn send_quietly_to(&self, info: objects::EndpointInfo, payload: rqs_lib::OutboundPayload) {
+        let imp = self.imp();
+        let id = info.id.clone();
+        let ready = imp
+            .payload_sender
+            .try_lock()
+            .map(|it| it.is_some())
+            .unwrap_or(true);
+        if !ready {
+            self.set_api_transfer(
+                &id,
+                gettext("Packet is still starting · try again in a moment"),
+                0.0,
+                true,
+            );
+            return;
+        }
         // The phone changes its Bluetooth address now and then: the send may
         // need the search to find it again.
         self.start_mdns_discovery(None);
         self.stop_search_later();
-        let Some(info) = imp.nearby.borrow().iter().find(|it| it.id == id).cloned() else {
-            tracing::warn!(id, "Not nearby any more");
-            return;
-        };
         tracing::info!(id, "Sending from the panel");
+        // Shown right away, before the first news from the send.
+        imp.api_connecting.borrow_mut().insert(id.clone());
+        self.set_api_transfer(&id, connecting_text(), 0.0, false);
+        self.start_connecting_timer();
         let send = rqs_lib::SendInfo {
             id: info.id.clone(),
             name: info
@@ -2229,6 +2356,14 @@ impl Window {
             ),
             ob: payload,
         };
+        imp.quiet_sends
+            .borrow_mut()
+            .insert(id, (send.clone(), false));
+        self.queue_send(send);
+    }
+
+    fn queue_send(&self, send: rqs_lib::SendInfo) {
+        let imp = self.imp();
         tokio_runtime().spawn(clone!(
             #[weak(rename_to = payload_sender)]
             imp.payload_sender,
@@ -4283,4 +4418,27 @@ fn wifi_band(mhz: i32) -> String {
 /// Running on the COSMIC desktop (where the Packet panel applet lives).
 fn on_cosmic() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("COSMIC"))
+}
+
+/// What a send that is still reaching the phone is doing, in words.
+pub fn connecting_text() -> String {
+    let Some((elapsed, need_address)) = rqs_lib::hdl::ble_gatt::connect_status() else {
+        return gettext("Reaching the phone…");
+    };
+    let secs = elapsed.as_secs();
+    if need_address {
+        formatx!(
+            gettext("Phone changed its Bluetooth address, finding it again · {} s"),
+            secs
+        )
+        .unwrap_or_default()
+    } else if secs < 8 {
+        gettext("Opening a Bluetooth link to the phone…")
+    } else {
+        formatx!(
+            gettext("Still reaching the phone · keep it unlocked and close · {} s"),
+            secs
+        )
+        .unwrap_or_default()
+    }
 }
