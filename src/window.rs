@@ -1982,7 +1982,7 @@ impl Window {
             ),
             S::Finished => (gettext("Sent"), true),
             S::Rejected => (gettext("Declined"), true),
-            S::Cancelled => (gettext("Cancelled"), true),
+            S::Cancelled => (gettext("Canceled"), true),
             S::Disconnected => (gettext("Didn’t go through"), true),
             _ => return,
         };
