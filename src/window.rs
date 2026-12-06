@@ -2165,7 +2165,7 @@ impl Window {
                     return;
                 }
                 if on {
-                    self.start_mdns_discovery(None);
+                    self.start_mdns_discovery(Some(true));
                 } else if !self.is_visible()
                     && !imp.is_recipients_dialog_opened.get()
                     && imp.quick_send_window.borrow().is_none()
@@ -2303,7 +2303,9 @@ impl Window {
                 return;
             }
             if win.is_visible() {
-                win.start_mdns_discovery(None);
+                // A fresh search each time the window shows: one started
+                // at login (Auto Start) may have found nothing for hours.
+                win.start_mdns_discovery(Some(true));
             } else if !win.imp().is_recipients_dialog_opened.get()
                 && win.imp().quick_send_window.borrow().is_none()
                 && !win.imp().applet_searching.get()
