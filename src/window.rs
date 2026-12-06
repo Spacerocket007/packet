@@ -1972,6 +1972,10 @@ impl Window {
                     | Some(rqs_lib::TransferLink::WifiFailed) => {
                         gettext("Sending over Bluetooth (slow)…")
                     }
+                    Some(rqs_lib::TransferLink::DirectWifi { mhz }) if mhz > 0 => {
+                        formatx!(gettext("Sending over direct Wi-Fi, {}…"), wifi_band(mhz))
+                            .unwrap_or_default()
+                    }
                     _ => gettext("Sending over direct Wi-Fi…"),
                 },
                 false,
@@ -2014,12 +2018,34 @@ impl Window {
         let Some(state) = msg.state.clone() else {
             return;
         };
+        // What the connection is doing, as the app's progress dialog says it.
+        let link = match msg.metadata.as_ref().and_then(|m| m.link) {
+            Some(rqs_lib::TransferLink::PreparingWifi) => {
+                gettext("Setting up a direct Wi-Fi connection…")
+            }
+            Some(rqs_lib::TransferLink::WaitingForPhone) => {
+                gettext("Waiting for the phone to join the direct Wi-Fi…")
+            }
+            Some(rqs_lib::TransferLink::SwitchingToWifi) => {
+                gettext("Phone joined, switching from Bluetooth to Wi-Fi…")
+            }
+            Some(rqs_lib::TransferLink::DirectWifi { mhz }) => {
+                formatx!(gettext("Direct Wi-Fi, {}"), wifi_band(mhz)).unwrap_or_default()
+            }
+            Some(rqs_lib::TransferLink::Bluetooth) => gettext("Over Bluetooth, this is slow"),
+            Some(rqs_lib::TransferLink::WifiFailed) => {
+                gettext("Direct Wi-Fi didn’t work, using Bluetooth (slow)")
+            }
+            None => String::new(),
+        };
         let status = match state {
-            S::WaitingForUserConsent => "waiting",
-            S::ReceivingFiles => "receiving",
-            S::Finished => "done",
-            S::Rejected | S::Cancelled | S::Disconnected => "failed",
-            _ => return,
+            S::WaitingForUserConsent => "waiting".to_string(),
+            // "receiving|<what the connection is doing>"
+            S::ReceivingFiles => format!("receiving|{link}"),
+            S::Finished => "done".to_string(),
+            S::Rejected | S::Cancelled | S::Disconnected => "failed".to_string(),
+            S::Initial => return,
+            _ => "connecting".to_string(),
         };
         let meta = msg.metadata.as_ref();
         let from = meta
@@ -2064,7 +2090,7 @@ impl Window {
             from,
             what,
             code,
-            status.to_string(),
+            status.clone(),
             progress,
         )));
         self.publish_api_incoming();
@@ -2084,6 +2110,7 @@ impl Window {
                             .borrow()
                             .as_ref()
                             .is_some_and(|it| it.0 == id && (it.4 == "done" || it.4 == "failed"));
+
                         if same {
                             imp.api_incoming.replace(None);
                             this.publish_api_incoming();
@@ -4107,4 +4134,15 @@ fn set_autostart(enable: bool) -> anyhow::Result<()> {
         ),
     )?;
     Ok(())
+}
+
+/// "5 GHz" and the like, from a Wi-Fi frequency in MHz.
+fn wifi_band(mhz: i32) -> String {
+    if mhz >= 5925 {
+        gettext("6 GHz")
+    } else if mhz >= 4900 {
+        gettext("5 GHz")
+    } else {
+        gettext("2.4 GHz")
+    }
 }

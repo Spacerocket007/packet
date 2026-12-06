@@ -168,6 +168,21 @@ impl Application for PacketApplet {
                         entry.1 = now;
                     }
                 }
+                for (id, .., status, progress) in &state.incoming {
+                    let key = format!("in:{id}");
+                    if !status.starts_with("receiving") || *progress <= 0.0 {
+                        self.speed.remove(&key);
+                        continue;
+                    }
+                    let entry = self.speed.entry(key).or_insert((*progress, now, 0.0));
+                    let dt = now.duration_since(entry.1).as_secs_f64();
+                    if dt >= 0.3 && *progress > entry.0 {
+                        let rate = (*progress - entry.0) / dt;
+                        entry.2 = if entry.2 > 0.0 { entry.2 * 0.6 + rate * 0.4 } else { rate };
+                        entry.0 = *progress;
+                        entry.1 = now;
+                    }
+                }
                 self.state = state;
             }
             Message::SetVisible(on) => {
@@ -249,7 +264,11 @@ impl Application for PacketApplet {
 
         // Someone sending to us.
         for incoming in &self.state.incoming {
-            content = content.push(incoming_card(incoming));
+            let left = self
+                .speed
+                .get(&format!("in:{}", incoming.0))
+                .and_then(|(_, _, rate)| time_left(1.0 - incoming.5, *rate));
+            content = content.push(incoming_card(incoming, left));
         }
 
         // Nearby devices.
@@ -316,7 +335,15 @@ impl PacketApplet {
         for (_, _, _, _, status, progress) in &self.state.incoming {
             match status.as_str() {
                 "waiting" => return Some("Accept?".to_string()),
-                "receiving" => return Some(format!("{}%", (progress * 100.0) as u32)),
+                s if s.starts_with("receiving") => {
+                    let link = s.split_once('|').map_or("", |(_, l)| l);
+                    return Some(if is_setup(link) {
+                        "Wi-Fi…".to_string()
+                    } else {
+                        format!("{}%", (progress * 100.0) as u32)
+                    });
+                }
+                "connecting" => return Some("Connecting…".to_string()),
                 _ => {}
             }
         }
@@ -367,9 +394,14 @@ impl PacketApplet {
                         .speed
                         .get(id)
                         .and_then(|(_, _, rate)| time_left(1.0 - progress, *rate));
-                    match left {
-                        Some(left) => format!("{left} · Direct Wi-Fi"),
+                    // "Sending over direct Wi-Fi, 5 GHz…" from newer Packet builds.
+                    let via = match text.split_once(", ") {
+                        Some((_, band)) => format!("Direct Wi-Fi, {}", band.trim_end_matches('…')),
                         None => "Direct Wi-Fi".to_string(),
+                    };
+                    match left {
+                        Some(left) => format!("{left} · {via}"),
+                        None => via,
                     }
                 } else if text.starts_with("Sending over Bluetooth") {
                     "Over Bluetooth, this is slow".to_string()
@@ -507,14 +539,28 @@ fn avatar(name: &str) -> Element<'static, Message> {
 }
 
 /// A request coming in: who, what, the code to compare, and Accept/Decline.
-fn incoming_card(incoming: &packet::Incoming) -> Element<'_, Message> {
+fn incoming_card<'a>(
+    incoming: &'a packet::Incoming,
+    left: Option<String>,
+) -> Element<'a, Message> {
     let (id, from, what, code, status, progress) = incoming;
-    let caption = match status.as_str() {
+    // "receiving|<what the connection is doing>", from newer Packet builds.
+    let (kind, link) = status.split_once('|').unwrap_or((status.as_str(), ""));
+    let setting_up = is_setup(link);
+    let caption = match kind {
+        "connecting" => "is connecting…".to_string(),
         "waiting" => format!("wants to send you {what}"),
-        "receiving" => format!("Receiving {what}…"),
+        "receiving" if setting_up => link.to_string(),
+        "receiving" => match (left, link.is_empty()) {
+            (Some(left), false) => format!("{left} · {link}"),
+            (Some(left), true) => left,
+            (None, false) => link.to_string(),
+            (None, true) => format!("Receiving {what}…"),
+        },
         "done" => format!("Received {what} · in Downloads"),
         _ => "Didn’t go through".to_string(),
     };
+    let status = kind;
     let mut inner = col().spacing(10).push(
         row()
             .spacing(12)
@@ -528,7 +574,7 @@ fn incoming_card(incoming: &packet::Incoming) -> Element<'_, Message> {
                     .push(widget::text::caption(caption)),
             ),
     );
-    match status.as_str() {
+    match status {
         "waiting" => {
             if !code.is_empty() {
                 inner = inner.push(
@@ -553,10 +599,15 @@ fn incoming_card(incoming: &packet::Incoming) -> Element<'_, Message> {
                     ),
             );
         }
-        "receiving" => {
+        "receiving" if !setting_up => {
             inner = inner.push(cosmic::iced::widget::progress_bar(0.0..=1.0, *progress as f32));
         }
         _ => {}
     }
     card(inner.into())
+}
+
+/// The connection is still being set up (nothing to time yet).
+fn is_setup(link: &str) -> bool {
+    link.starts_with("Setting up") || link.starts_with("Waiting for") || link.starts_with("Phone joined")
 }
