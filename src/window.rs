@@ -794,14 +794,18 @@ impl Window {
                             let is_auto_start = switch.is_active();
                             tracing::info!(is_active = is_auto_start, "Setting auto-start");
 
-                            let is_auto_start_allowed = imp
-                                .obj()
-                                .portal_request_background(Some(is_auto_start))
-                                .await
-                                .map(|it| it.auto_start())
-                                .unwrap_or_default();
+                            // Written directly instead of through the
+                            // Background portal, which COSMIC doesn't answer.
+                            let result = set_autostart(is_auto_start).inspect_err(|err| {
+                                tracing::warn!("Setting auto-start: {err:#}")
+                            });
 
-                            if is_auto_start && !is_auto_start_allowed {
+                            if is_auto_start && result.is_err() {
+                                let _g = SignalBlockGuard::new(
+                                    &*imp.auto_start_switch,
+                                    &imp.auto_start_switch_handler_id,
+                                );
+                                _ = imp.settings.set_boolean("auto-start", false);
                                 add_toast(
                                     imp.preferences_dialog.upcast_ref(),
                                     adw::Toast::new(&gettext("Packet cannot run at login")),
@@ -4073,4 +4077,34 @@ impl Window {
 
         rqs_init_handle
     }
+}
+
+/// Starts Packet at login (hidden, in the background) through an entry in
+/// ~/.config/autostart, or removes it.
+fn set_autostart(enable: bool) -> anyhow::Result<()> {
+    // The sandbox points XDG_CONFIG_HOME elsewhere: use the real one.
+    let dir = glib::home_dir().join(".config").join("autostart");
+    let file = dir.join(format!("{APP_ID}.desktop"));
+    if !enable {
+        if file.exists() {
+            std::fs::remove_file(&file)?;
+        }
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        &file,
+        format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=Packet\n\
+             Comment=Quick Share: receive files from devices nearby\n\
+             Exec=flatpak run --command=packet {APP_ID} --background\n\
+             Icon={APP_ID}\n\
+             X-Flatpak={APP_ID}\n\
+             X-GNOME-Autostart-enabled=true\n\
+             NoDisplay=true\n"
+        ),
+    )?;
+    Ok(())
 }
