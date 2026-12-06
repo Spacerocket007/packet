@@ -68,7 +68,14 @@ mod imp {
                 }
             ));
 
-            if !self.start_in_background.get() {
+            // Started hidden (by the COSMIC panel applet or at login): the
+            // window still shows the very first time, for the setup.
+            let first_start = !app
+                .main_window()
+                .imp()
+                .settings
+                .boolean("fast-transfer-setup-offered");
+            if !self.start_in_background.get() || first_start {
                 app.main_window().present();
             }
         }

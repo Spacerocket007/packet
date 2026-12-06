@@ -18,6 +18,8 @@ pub enum ApiCommand {
     /// only while someone can see them.
     Search(bool),
     Cancel(String),
+    /// Send these files to the device with this id, without the window.
+    SendPaths(String, Vec<String>),
     /// Accept (true) or decline the incoming request with this id.
     Respond(String, bool),
     /// Quit the app (from the applet's menu).
@@ -117,6 +119,10 @@ impl Packet {
 
     pub async fn send_files(&self, id: String) {
         self.command(ApiCommand::SendFiles(id)).await;
+    }
+
+    pub async fn send_paths(&self, id: String, paths: Vec<String>) {
+        self.command(ApiCommand::SendPaths(id, paths)).await;
     }
 
     pub async fn send_text(&self, id: String) {

@@ -287,7 +287,7 @@ mod imp {
     impl WindowImpl for Window {
         // Save window state on delete event
         fn close_request(&self) -> glib::Propagation {
-            if self.applet_seen.get() && !self.should_quit.get() {
+            if (self.applet_seen.get() || on_cosmic()) && !self.should_quit.get() {
                 tracing::info!("Hiding Packet to the panel");
                 self.obj().set_visible(false);
                 return glib::Propagation::Stop;
@@ -2132,6 +2132,68 @@ impl Window {
         });
     }
 
+    /// The file picker on its own (no window), then a send to `id`.
+    fn pick_and_send_quietly(&self, id: String) {
+        gtk::FileDialog::new().open_multiple(
+            None::<&gtk::Window>,
+            None::<&gio::Cancellable>,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |result| {
+                    let Ok(files) = result else {
+                        return;
+                    };
+                    let paths: Vec<String> = files
+                        .iter::<gio::File>()
+                        .filter_map(|it| it.ok())
+                        .filter_map(|f| f.path())
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    if !paths.is_empty() {
+                        this.send_quietly(&id, rqs_lib::OutboundPayload::Files(paths));
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Sends to a nearby device without any window: the panel applet shows
+    /// the progress (the same events feed it).
+    fn send_quietly(&self, id: &str, payload: rqs_lib::OutboundPayload) {
+        let imp = self.imp();
+        let Some(info) = imp.nearby.borrow().iter().find(|it| it.id == id).cloned() else {
+            tracing::warn!(id, "Not nearby any more");
+            return;
+        };
+        tracing::info!(id, "Sending from the panel");
+        let send = rqs_lib::SendInfo {
+            id: info.id.clone(),
+            name: info
+                .name
+                .clone()
+                .unwrap_or_else(|| gettext("Unknown device")),
+            addr: format!(
+                "{}:{}",
+                info.ip.clone().unwrap_or_default(),
+                info.port.clone().unwrap_or_default()
+            ),
+            ob: payload,
+        };
+        tokio_runtime().spawn(clone!(
+            #[weak(rename_to = payload_sender)]
+            imp.payload_sender,
+            async move {
+                if let Some(sender) = payload_sender.lock().await.as_mut() {
+                    _ = sender
+                        .send(send)
+                        .await
+                        .inspect_err(|err| tracing::error!(%err, "Sending from the panel"));
+                }
+            }
+        ));
+    }
+
     /// Something the panel applet asked for.
     fn handle_api_command(&self, cmd: crate::dbus::ApiCommand) {
         use crate::dbus::ApiCommand;
@@ -2157,7 +2219,13 @@ impl Window {
                     }));
                 }
             }
-            ApiCommand::SendFiles(id) => self.send_files_to(id, None),
+            // From the panel: pick files and send without showing the window.
+            ApiCommand::SendFiles(id) => self.pick_and_send_quietly(id),
+            ApiCommand::SendPaths(id, paths) => {
+                if !paths.is_empty() {
+                    self.send_quietly(&id, rqs_lib::OutboundPayload::Files(paths));
+                }
+            }
             ApiCommand::SendText(id) => self.send_text_to(id),
             ApiCommand::Search(on) => {
                 imp.applet_searching.set(on);
@@ -2281,9 +2349,9 @@ impl Window {
 
         // On COSMIC the window can go to the panel (the Packet applet, or
         // opening Packet again, brings it back).
-        let on_cosmic = std::env::var("XDG_CURRENT_DESKTOP")
-            .is_ok_and(|d| d.to_uppercase().contains("COSMIC"));
-        imp.hide_to_panel_button.set_visible(on_cosmic);
+        imp.hide_to_panel_button.set_visible(on_cosmic());
+        // On COSMIC the panel applet starts Packet: no separate Auto Start.
+        imp.auto_start_switch.set_visible(!on_cosmic());
         imp.hide_to_panel_button.connect_clicked(clone!(
             #[weak(rename_to = this)]
             self,
@@ -3113,6 +3181,12 @@ impl Window {
                 let needed = imp.settings.boolean("offline-transfers")
                     && !crate::hotspot_setup::is_ready().await;
                 imp.fast_transfer_setup_row.set_visible(needed);
+                if !needed {
+                    // Nothing to set up: later hidden starts stay hidden.
+                    _ = imp
+                        .settings
+                        .set_boolean("fast-transfer-setup-offered", true);
+                }
 
                 // First start: offer the setup once, if the window is shown
                 // (not when started in the background on login).
@@ -4147,4 +4221,9 @@ fn wifi_band(mhz: i32) -> String {
     } else {
         gettext("2.4 GHz")
     }
+}
+
+/// Running on the COSMIC desktop (where the Packet panel applet lives).
+fn on_cosmic() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("COSMIC"))
 }

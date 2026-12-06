@@ -10,10 +10,10 @@
     "command": "packet",
     "finish-args": [
         "--talk-name=org.kde.StatusNotifierWatcher",
-        "--filesystem=home/.local/share/nautilus-python/extensions",
         "--allow=bluetooth",
         "--share=network",
         "--filesystem=xdg-download",
+        "--filesystem=home:ro",
         "--filesystem=~/.config/autostart:create",
         "--system-talk-name=org.bluez",
         "--talk-name=org.freedesktop.Flatpak",
