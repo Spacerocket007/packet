@@ -39,14 +39,7 @@ template $Window: Adw.ApplicationWindow {
 
                 child: Adw.ToolbarView {
                     [top]
-                    Adw.HeaderBar {
-                        [end]
-                        Button {
-                            tooltip-text: _("About");
-                            icon-name: "help-about-symbolic";
-                            action-name: "app.about";
-                        }
-                    }
+                    Adw.HeaderBar {}
 
                     Adw.StatusPage loading_rqs_status_page {
                         vexpand: true;

@@ -351,24 +351,26 @@ mod imp {
                 }
             }
 
-            let (tx, rx) = async_channel::bounded(1);
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
             tokio_runtime().spawn(clone!(
                 #[weak(rename_to = rqs)]
                 self.rqs,
                 async move {
-                    {
-                        tracing::info!("Stopping RQS service");
+                    tracing::info!("Stopping RQS service");
+                    _ = tokio::time::timeout(std::time::Duration::from_secs(4), async {
                         let mut rqs_guard = rqs.lock().await;
                         if let Some(rqs) = rqs_guard.as_mut() {
                             rqs.stop().await;
                         }
-                    }
-
-                    tx.send(()).await.unwrap();
+                    })
+                    .await;
+                    _ = tx.send(());
                 }
             ));
-
-            rx.recv_blocking().unwrap();
+            // Quitting must always work, even with Bluetooth stuck.
+            if rx.recv_timeout(std::time::Duration::from_secs(5)).is_err() {
+                tracing::warn!("The service didn't stop in time; quitting anyway");
+            }
 
             // Pass close request on to the parent
             self.parent_close_request()
@@ -2392,6 +2394,8 @@ impl Window {
             ApiCommand::Quit => {
                 imp.should_quit.set(true);
                 self.close();
+                // Whatever is left (a dialog, a stuck task): Quit means quit.
+                glib::timeout_add_seconds_local_once(3, || std::process::exit(0));
             }
             ApiCommand::Respond(_id, accept) => {
                 let guard = imp.receive_transfer_cache.blocking_lock();
@@ -3261,19 +3265,15 @@ impl Window {
                 #[weak(rename_to = rqs)]
                 imp.rqs,
                 async move {
+                    let Some(tx) = mdns_discovery_broadcast_tx.lock().await.as_ref().cloned() else {
+                        return;
+                    };
+                    let mut guard = rqs.lock().await;
+                    let Some(rqs) = guard.as_mut() else {
+                        return;
+                    };
                     _ = rqs
-                        .lock()
-                        .await
-                        .as_mut()
-                        .unwrap()
-                        .discovery(
-                            mdns_discovery_broadcast_tx
-                                .lock()
-                                .await
-                                .as_ref()
-                                .unwrap()
-                                .clone(),
-                        )
+                        .discovery(tx)
                         .inspect_err(|err| {
                             tracing::error!(
                                 err = format!("{err:#}"),
@@ -3295,7 +3295,9 @@ impl Window {
                 #[weak(rename_to = rqs)]
                 imp.rqs,
                 async move {
-                    rqs.lock().await.as_mut().unwrap().stop_discovery();
+                    if let Some(rqs) = rqs.lock().await.as_mut() {
+                        rqs.stop_discovery();
+                    }
                 }
             ));
 
@@ -3602,12 +3604,17 @@ impl Window {
             #[weak(rename_to = rqs)]
             imp.rqs,
             async move {
-                {
+                // Never hang here: the app would sit on "Setting up" forever.
+                let stopped = tokio::time::timeout(std::time::Duration::from_secs(8), async {
                     let mut rqs_guard = rqs.lock().await;
                     if let Some(rqs) = rqs_guard.as_mut() {
                         rqs.stop().await;
-                        tracing::info!("Stopped RQS service");
                     }
+                })
+                .await;
+                match stopped {
+                    Ok(()) => tracing::info!("Stopped RQS service"),
+                    Err(_) => tracing::warn!("RQS service didn't stop in time; starting anew"),
                 }
             }
         ));
@@ -3812,7 +3819,13 @@ impl Window {
                                     imp.network_state.set(v);
 
                                     // When network transitions from offline to online
-                                    if was_online_once && prev != v && !prev && v {
+                                    // With Direct Connection the local network
+                                    // isn't used at all, and joining the phone's
+                                    // own Wi-Fi during a send flips this: no
+                                    // restart then.
+                                    let uses_network =
+                                        !imp.settings.boolean("offline-transfers");
+                                    if uses_network && was_online_once && prev != v && !prev && v {
                                         if let Some(ctk) = restart_ctk.take() {
                                             ctk.cancel();
                                         }

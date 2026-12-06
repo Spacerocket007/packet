@@ -298,21 +298,24 @@ impl Application {
             ))
             .application_icon(APP_ID)
             .version(VERSION)
-            .developer_name("nozwock")
+            .developer_name("Martin B")
             // Legal section
             .license_type(gtk::License::Gpl30)
             // Details section
-            .website("https://github.com/nozwock/packet")
+            .website("https://github.com/Spacerocket007/packet")
             // Credits and Acknowledgements section
             // format: "Name https://example.com" or "Name <email@example.com>"
-            .developers(["nozwock https://github.com/nozwock"])
+            .developers([
+                "Martin B https://github.com/Spacerocket007",
+                "nozwock (original Packet) https://github.com/nozwock",
+            ])
             .designers(["Dominik Baran https://gitlab.gnome.org/wallaby"])
             .translator_credits(gettext(
                 // Translators: Replace "translator-credits" with your names, one name per line
                 "translator-credits",
             ))
             // Troubleshooting section
-            .issue_url("https://github.com/nozwock/packet/issues")
+            .issue_url("https://github.com/Spacerocket007/packet/issues")
             .debug_info_filename("packet.log")
             .debug_info(&gettext("Loading logs..."))
             .build();
