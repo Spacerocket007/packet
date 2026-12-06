@@ -194,6 +194,12 @@ mod imp {
         pub applet_searching: Cell<bool>,
         // What the applet shows per send: (id, text, progress, finished).
         pub api_transfers: RefCell<Vec<(String, String, f64, bool)>>,
+        pub api_incoming: RefCell<Option<crate::dbus::Incoming>>,
+        // The panel applet has talked to us: closing the window then hides
+        // it to the panel instead of quitting.
+        pub applet_seen: Cell<bool>,
+        #[template_child]
+        pub hide_to_panel_button: TemplateChild<gtk::Button>,
 
         pub send_transfers_id_cache: Arc<Mutex<HashMap<String, SendRequestState>>>, // id, state
         pub receive_transfer_cache: Arc<Mutex<Option<ReceiveTransferCache>>>,
@@ -280,6 +286,11 @@ mod imp {
     impl WindowImpl for Window {
         // Save window state on delete event
         fn close_request(&self) -> glib::Propagation {
+            if self.applet_seen.get() && !self.should_quit.get() {
+                tracing::info!("Hiding Packet to the panel");
+                self.obj().set_visible(false);
+                return glib::Propagation::Stop;
+            }
             if self.is_background_allowed.get()
                 && self.settings.boolean("run-in-background")
                 && !self.should_quit.get()
@@ -2013,6 +2024,104 @@ impl Window {
         });
     }
 
+    /// An incoming request changed: keep the applet's card in step.
+    fn update_api_incoming(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
+        use rqs_lib::TransferState as S;
+        use rqs_lib::hdl::info::{TransferPayload, TransferPayloadKind};
+        let Some(state) = msg.state.clone() else {
+            return;
+        };
+        let status = match state {
+            S::WaitingForUserConsent => "waiting",
+            S::ReceivingFiles => "receiving",
+            S::Finished => "done",
+            S::Rejected | S::Cancelled | S::Disconnected => "failed",
+            _ => return,
+        };
+        let meta = msg.metadata.as_ref();
+        let from = meta
+            .and_then(|m| m.source.as_ref())
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| gettext("A device"));
+        let what = match meta.map(|m| &m.payload_kind) {
+            Some(TransferPayloadKind::Text) => gettext("some text"),
+            Some(TransferPayloadKind::Url) => gettext("a link"),
+            Some(TransferPayloadKind::WiFi) => gettext("Wi-Fi details"),
+            _ => {
+                let count = match meta.and_then(|m| m.payload.as_ref()) {
+                    Some(TransferPayload::Files(f)) => f.len(),
+                    _ => 1,
+                };
+                let mb = meta.map_or(0, |m| m.total_bytes) as f64 / 1_000_000.0;
+                let files = formatx!(ngettext("{} file", "{} files", count as u32), count)
+                    .unwrap_or_default();
+                if mb > 0.0 {
+                    format!("{files} ({mb:.1} MB)")
+                } else {
+                    files
+                }
+            }
+        };
+        let code = meta.and_then(|m| m.pin_code.clone()).unwrap_or_default();
+        let progress = meta
+            .filter(|m| m.total_bytes > 0)
+            .map_or(0.0, |m| m.ack_bytes as f64 / m.total_bytes as f64);
+
+        let imp = self.imp();
+        // Keep what the request was about once later messages lack it.
+        let previous = imp.api_incoming.borrow().clone();
+        let (from, what, code) = match previous {
+            Some((pid, pfrom, pwhat, pcode, ..)) if pid == id && meta.is_none() => {
+                (pfrom, pwhat, pcode)
+            }
+            _ => (from, what, code),
+        };
+        imp.api_incoming.replace(Some((
+            id.to_string(),
+            from,
+            what,
+            code,
+            status.to_string(),
+            progress,
+        )));
+        self.publish_api_incoming();
+
+        // A finished request stays on the card for a moment, then goes.
+        if status == "done" || status == "failed" {
+            let id = id.to_string();
+            glib::timeout_add_seconds_local_once(
+                8,
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move || {
+                        let imp = this.imp();
+                        let same = imp
+                            .api_incoming
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|it| it.0 == id && (it.4 == "done" || it.4 == "failed"));
+                        if same {
+                            imp.api_incoming.replace(None);
+                            this.publish_api_incoming();
+                        }
+                    }
+                ),
+            );
+        }
+    }
+
+    fn publish_api_incoming(&self) {
+        let incoming: Vec<_> = self.imp().api_incoming.borrow().iter().cloned().collect();
+        glib::spawn_future_local(async move {
+            if crate::dbus::get_connection().await.is_none() {
+                return;
+            }
+            let iface_ref = crate::dbus::packet_iface().await;
+            iface_ref.get_mut().await.incoming = incoming;
+        });
+    }
+
     /// Something the panel applet asked for.
     fn handle_api_command(&self, cmd: crate::dbus::ApiCommand) {
         use crate::dbus::ApiCommand;
@@ -2021,8 +2130,25 @@ impl Window {
             .root_stack
             .visible_child_name()
             .is_some_and(|n| n == "main_page");
+        if !imp.applet_seen.replace(true) {
+            imp.hide_to_panel_button.set_visible(true);
+        }
         match cmd {
             ApiCommand::ShowWindow => self.present(),
+            ApiCommand::Quit => {
+                imp.should_quit.set(true);
+                self.close();
+            }
+            ApiCommand::Respond(_id, accept) => {
+                let guard = imp.receive_transfer_cache.blocking_lock();
+                if let Some(cached) = guard.as_ref() {
+                    cached.state.set_user_action(Some(if accept {
+                        UserAction::ConsentAccept
+                    } else {
+                        UserAction::ConsentDecline
+                    }));
+                }
+            }
             ApiCommand::SendFiles(id) => self.send_files_to(id, None),
             ApiCommand::SendText(id) => self.send_text_to(id),
             ApiCommand::Search(on) => {
@@ -2134,6 +2260,16 @@ impl Window {
 
     fn setup_main_page(&self) {
         let imp = self.imp();
+
+        // Shown once the panel applet is in use: the window can go away and
+        // come back from the panel.
+        imp.hide_to_panel_button.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                this.set_visible(false);
+            }
+        ));
 
         // Nearby tiles: look for devices only while the window is shown.
         self.connect_visible_notify(|win| {
@@ -3683,6 +3819,8 @@ impl Window {
 
                         if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Outbound) {
                             imp.obj().update_api_transfer(id, client_msg);
+                        } else {
+                            imp.obj().update_api_incoming(id, client_msg);
                         }
 
                         if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Inbound) {

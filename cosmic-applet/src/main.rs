@@ -16,6 +16,8 @@ use packet::Snapshot;
 
 const APP_ID: &str = "io.github.nozwock.Packet.CosmicApplet";
 const ICON: &str = "io.github.nozwock.Packet.CosmicApplet-symbolic";
+/// The same icon with a dot: someone wants to send something.
+const ICON_ATTENTION: &str = "io.github.nozwock.Packet.CosmicApplet-attention-symbolic";
 
 fn main() -> cosmic::iced::Result {
     cosmic::applet::run::<PacketApplet>(())
@@ -39,6 +41,8 @@ enum Message {
     SendText(String),
     Cancel(String),
     OpenPacket,
+    Respond(String, bool),
+    Quit,
     Done,
 }
 
@@ -95,7 +99,7 @@ impl Application for PacketApplet {
         let every = if self.popup.is_some() {
             Duration::from_millis(500)
         } else {
-            Duration::from_secs(5)
+            Duration::from_secs(2)
         };
         cosmic::iced::time::every(every).map(|_| Message::Tick)
     }
@@ -140,14 +144,21 @@ impl Application for PacketApplet {
             Message::SendText(id) => return self.close_then(packet::send_text(id)),
             Message::Cancel(id) => return run(packet::cancel(id)),
             Message::OpenPacket => return self.close_then(packet::show_window()),
+            Message::Respond(id, accept) => return run(packet::respond(id, accept)),
+            Message::Quit => return self.close_then(packet::quit()),
         }
         Task::none()
     }
 
     fn view(&self) -> Element<'_, Message> {
+        let waiting = self
+            .state
+            .incoming
+            .iter()
+            .any(|(.., status, _)| status == "waiting");
         self.core
             .applet
-            .icon_button(ICON)
+            .icon_button(if waiting { ICON_ATTENTION } else { ICON })
             .on_press(Message::TogglePopup)
             .into()
     }
@@ -184,6 +195,11 @@ impl Application for PacketApplet {
             &subtitle,
         ));
 
+        // Someone sending to us.
+        for incoming in &self.state.incoming {
+            content = content.push(incoming_card(incoming));
+        }
+
         // Nearby devices.
         let searching = if self.state.nearby.is_empty() {
             "Looking…"
@@ -219,10 +235,19 @@ impl Application for PacketApplet {
 
         // Footer.
         content = content.push(
-            widget::button::standard("Open Packet")
-                .leading_icon(widget::icon::from_name("window-new-symbolic"))
-                .on_press(Message::OpenPacket)
-                .width(Length::Fill),
+            row()
+                .spacing(8)
+                .push(
+                    widget::button::standard("Open Packet")
+                        .leading_icon(widget::icon::from_name("window-new-symbolic"))
+                        .on_press(Message::OpenPacket)
+                        .width(Length::Fill),
+                )
+                .push(
+                    widget::button::standard("Quit")
+                        .leading_icon(widget::icon::from_name("system-shutdown-symbolic"))
+                        .on_press(Message::Quit),
+                ),
         );
 
         self.core.applet.popup_container(content).into()
@@ -371,4 +396,59 @@ fn avatar(name: &str) -> Element<'static, Message> {
             }
         }))
         .into()
+}
+
+/// A request coming in: who, what, the code to compare, and Accept/Decline.
+fn incoming_card(incoming: &packet::Incoming) -> Element<'_, Message> {
+    let (id, from, what, code, status, progress) = incoming;
+    let caption = match status.as_str() {
+        "waiting" => format!("wants to send you {what}"),
+        "receiving" => format!("Receiving {what}…"),
+        "done" => format!("Received {what} · in Downloads"),
+        _ => "Didn’t go through".to_string(),
+    };
+    let mut inner = col().spacing(10).push(
+        row()
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .push(avatar(from))
+            .push(
+                col()
+                    .spacing(2)
+                    .width(Length::Fill)
+                    .push(widget::text::heading(from.as_str()))
+                    .push(widget::text::caption(caption)),
+            ),
+    );
+    match status.as_str() {
+        "waiting" => {
+            if !code.is_empty() {
+                inner = inner.push(
+                    row()
+                        .align_y(Alignment::Center)
+                        .push(widget::text::caption("Check the code matches").width(Length::Fill))
+                        .push(widget::text::title3(code.as_str())),
+                );
+            }
+            inner = inner.push(
+                row()
+                    .spacing(8)
+                    .push(
+                        widget::button::standard("Decline")
+                            .on_press(Message::Respond(id.clone(), false))
+                            .width(Length::Fill),
+                    )
+                    .push(
+                        widget::button::suggested("Accept")
+                            .on_press(Message::Respond(id.clone(), true))
+                            .width(Length::Fill),
+                    ),
+            );
+        }
+        "receiving" => {
+            inner = inner.push(cosmic::iced::widget::progress_bar(0.0..=1.0, *progress as f32));
+        }
+        _ => {}
+    }
+    card(inner.into())
 }

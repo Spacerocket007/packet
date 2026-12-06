@@ -18,7 +18,15 @@ pub enum ApiCommand {
     /// only while someone can see them.
     Search(bool),
     Cancel(String),
+    /// Accept (true) or decline the incoming request with this id.
+    Respond(String, bool),
+    /// Quit the app (from the applet's menu).
+    Quit,
 }
+
+/// An incoming request as the applet shows it: (id, from, what, code,
+/// status: "waiting" | "receiving" | "done" | "failed", progress 0..1).
+pub type Incoming = (String, String, String, String, String, f64);
 
 #[derive(Debug)]
 pub struct Packet {
@@ -31,6 +39,7 @@ pub struct Packet {
     /// Sends in progress or just done: (id, what's happening, progress 0..1,
     /// finished).
     pub transfers: Vec<(String, String, f64, bool)>,
+    pub incoming: Vec<Incoming>,
     command_tx: Sender<ApiCommand>,
     pub command_rx: Arc<Mutex<Receiver<ApiCommand>>>,
 }
@@ -79,13 +88,23 @@ impl Packet {
         bool,
         Vec<(String, String)>,
         Vec<(String, String, f64, bool)>,
+        Vec<Incoming>,
     ) {
         (
             self.device_name.clone(),
             self.visibility,
             self.nearby.clone(),
             self.transfers.clone(),
+            self.incoming.clone(),
         )
+    }
+
+    pub async fn respond(&self, id: String, accept: bool) {
+        self.command(ApiCommand::Respond(id, accept)).await;
+    }
+
+    pub async fn quit(&self) {
+        self.command(ApiCommand::Quit).await;
     }
 
     pub async fn set_visible(&mut self, visibility: bool) {
@@ -151,6 +170,7 @@ pub async fn create_connection(
                     visibility_rx: Arc::new(Mutex::new(rx)),
                     nearby: Vec::new(),
                     transfers: Vec::new(),
+                    incoming: Vec::new(),
                     command_tx,
                     command_rx: Arc::new(Mutex::new(command_rx)),
                 },

@@ -26,13 +26,19 @@ pub struct Snapshot {
     pub nearby: Vec<(String, String)>,
     /// (id, what's happening, progress 0..1, finished)
     pub transfers: Vec<(String, String, f64, bool)>,
+    /// (id, from, what, code, status: waiting | receiving | done | failed,
+    /// progress 0..1)
+    pub incoming: Vec<Incoming>,
 }
+
+pub type Incoming = (String, String, String, String, String, f64);
 
 type State = (
     String,
     bool,
     Vec<(String, String)>,
     Vec<(String, String, f64, bool)>,
+    Vec<Incoming>,
 );
 
 static CONNECTION: OnceCell<Connection> = OnceCell::const_new();
@@ -69,13 +75,14 @@ pub async fn snapshot() -> Snapshot {
         return Snapshot::default();
     };
     match p.call::<_, _, State>("State", &()).await {
-        Ok((device_name, visible, nearby, transfers)) => Snapshot {
+        Ok((device_name, visible, nearby, transfers, incoming)) => Snapshot {
             running: true,
             outdated: false,
             device_name,
             visible,
             nearby,
             transfers,
+            incoming,
         },
         Err(_) => Snapshot {
             outdated: true,
@@ -158,4 +165,12 @@ pub async fn search(on: bool) {
 
 pub async fn set_visible(on: bool) {
     call("SetVisible", &(on,)).await;
+}
+
+pub async fn respond(id: String, accept: bool) {
+    call("Respond", &(id, accept)).await;
+}
+
+pub async fn quit() {
+    call("Quit", &()).await;
 }

@@ -210,6 +210,13 @@ template $Window: Adw.ApplicationWindow {
                                             tooltip-text: _("Main Menu");
                                             primary: true;
                                         }
+
+                                        [end]
+                                        Button hide_to_panel_button {
+                                            icon-name: "packet-to-panel-symbolic";
+                                            tooltip-text: _("Hide to Panel");
+                                            visible: false;
+                                        }
                                     }
 
                                     Adw.StatusPage main_nav_content {

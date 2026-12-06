@@ -37,6 +37,7 @@ install -m755 target/release/cosmic-applet-packet "$bin"
 sed "s|^Exec=.*|Exec=$bin|" data/io.github.nozwock.Packet.CosmicApplet.desktop \
     > "$HOME/.local/share/applications/io.github.nozwock.Packet.CosmicApplet.desktop"
 install -m644 data/io.github.nozwock.Packet.CosmicApplet-symbolic.svg \
+    data/io.github.nozwock.Packet.CosmicApplet-attention-symbolic.svg \
     "$HOME/.local/share/icons/hicolor/scalable/apps/"
 
 echo

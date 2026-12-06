@@ -18,5 +18,6 @@
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/horizontal-arrows-long-x-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/packet-phone-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/packet-send-symbolic.svg</file>
+    <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/packet-to-panel-symbolic.svg</file>
   </gresource>
 </gresources>
