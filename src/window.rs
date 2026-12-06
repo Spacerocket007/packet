@@ -200,6 +200,8 @@ mod imp {
         pub applet_seen: Cell<bool>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub bottom_bar_visibility_switch: TemplateChild<gtk::Switch>,
 
         pub send_transfers_id_cache: Arc<Mutex<HashMap<String, SendRequestState>>>, // id, state
         pub receive_transfer_cache: Arc<Mutex<Option<ReceiveTransferCache>>>,
@@ -2243,6 +2245,16 @@ impl Window {
 
     fn setup_main_page(&self) {
         let imp = self.imp();
+
+        // Visible or hidden, right on the main window (same setting as in
+        // Preferences and the panel).
+        imp.settings
+            .bind(
+                "device-visibility",
+                &imp.bottom_bar_visibility_switch.get(),
+                "active",
+            )
+            .build();
 
         // Shown once the panel applet is in use: the window can go away and
         // come back from the panel.

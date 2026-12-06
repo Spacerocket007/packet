@@ -153,6 +153,12 @@ template $Window: Adw.ApplicationWindow {
                                                 "accent",
                                             ]
                                         }
+
+                                        Switch bottom_bar_visibility_switch {
+                                            valign: center;
+                                            margin-start: 6;
+                                            tooltip-text: _("Visible to devices nearby");
+                                        }
                                     }
 
                                     Label bottom_bar_caption {

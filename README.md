@@ -37,6 +37,16 @@ cosmic-applet/install.sh
 
 Then add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)).
 
+**Why COSMIC only?** A classic tray icon, as GNOME (with an extension), KDE and others offer it, can only show a plain text menu: no device cards, codes or progress. COSMIC lets a program put its own popup in the panel, which is what this applet is. On other desktops Packet is used from its window.
+
+### Visible or hidden
+
+The switch next to *Ready* at the bottom of the window (also in the panel dropdown and in Preferences) decides whether devices nearby can find this computer. Hidden, Packet stops advertising itself over Bluetooth and turns down connections; you can still send to others.
+
+### Running in the background
+
+With *Run in Background* on (Preferences), closing the window leaves Packet running, so phones can still find it and send to it. Once the COSMIC panel applet is in use, closing the window always just hides it; quit from the dropdown.
+
 ## Installation
 
 This version isn't on Flathub, so you build it from this repository with `flatpak-builder`:
