@@ -1956,13 +1956,13 @@ impl Window {
                 if code.is_empty() {
                     connecting_text()
                 } else {
-                    formatx!(gettext("Accept on the other device · code {}"), code)
+                    formatx!(gettext("Accept on the other device · code {}"), &code)
                         .unwrap_or_default()
                 },
                 false,
             ),
             S::SentPairedKeyEncryption | S::SentPairedKeyResult | S::SentIntroduction => (
-                formatx!(gettext("Accept on the other device · code {}"), code)
+                formatx!(gettext("Accept on the other device · code {}"), &code)
                     .unwrap_or_default(),
                 false,
             ),
