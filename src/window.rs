@@ -2181,10 +2181,36 @@ impl Window {
         );
     }
 
+    /// Stops looking for devices in a minute, if nobody is looking at them
+    /// then (window hidden, dropdown closed).
+    fn stop_search_later(&self) {
+        glib::timeout_add_seconds_local_once(
+            60,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || {
+                    let imp = this.imp();
+                    if !this.is_visible()
+                        && !imp.applet_searching.get()
+                        && !imp.is_recipients_dialog_opened.get()
+                        && imp.quick_send_window.borrow().is_none()
+                    {
+                        this.stop_mdns_discovery();
+                    }
+                }
+            ),
+        );
+    }
+
     /// Sends to a nearby device without any window: the panel applet shows
     /// the progress (the same events feed it).
     fn send_quietly(&self, id: &str, payload: rqs_lib::OutboundPayload) {
         let imp = self.imp();
+        // The phone changes its Bluetooth address now and then: the send may
+        // need the search to find it again.
+        self.start_mdns_discovery(None);
+        self.stop_search_later();
         let Some(info) = imp.nearby.borrow().iter().find(|it| it.id == id).cloned() else {
             tracing::warn!(id, "Not nearby any more");
             return;
@@ -2257,11 +2283,10 @@ impl Window {
                 }
                 if on {
                     self.start_mdns_discovery(Some(true));
-                } else if !self.is_visible()
-                    && !imp.is_recipients_dialog_opened.get()
-                    && imp.quick_send_window.borrow().is_none()
-                {
-                    self.stop_mdns_discovery();
+                } else {
+                    // Not right away: a send started from the dropdown (which
+                    // closes it) still needs the search to find the phone.
+                    self.stop_search_later();
                 }
             }
             ApiCommand::Cancel(id) => {
