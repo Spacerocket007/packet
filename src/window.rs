@@ -201,6 +201,8 @@ mod imp {
         /// Sends still reaching the phone: their text counts the seconds.
         pub api_connecting: RefCell<std::collections::HashSet<String>>,
         pub api_connecting_timer: Cell<bool>,
+        /// When the device search last (re)started.
+        pub search_started: Cell<Option<std::time::Instant>>,
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
@@ -2421,7 +2423,18 @@ impl Window {
                     return;
                 }
                 if on {
-                    self.start_mdns_discovery(Some(true));
+                    // A fresh search only now and then, and never during a
+                    // send: each restart drops what Bluetooth was doing
+                    // (opening the dropdown a few times broke sends).
+                    let stale = imp
+                        .search_started
+                        .get()
+                        .is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(90));
+                    if !imp.is_mdns_discovery_on.get() {
+                        self.start_mdns_discovery(None);
+                    } else if stale && !rqs_lib::hdl::sending() {
+                        self.start_mdns_discovery(Some(true));
+                    }
                 } else {
                     // Not right away: a send started from the dropdown (which
                     // closes it) still needs the search to find the phone.
@@ -3258,6 +3271,7 @@ impl Window {
             || (force.is_none() && !imp.is_mdns_discovery_on.get())
         {
             tracing::info!(?force, "Starting mDNS discovery task");
+            imp.search_started.set(Some(std::time::Instant::now()));
 
             tokio_runtime().spawn(clone!(
                 #[weak(rename_to = mdns_discovery_broadcast_tx)]
