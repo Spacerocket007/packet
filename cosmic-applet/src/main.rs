@@ -155,6 +155,16 @@ impl Application for PacketApplet {
     fn view_window(&self, _id: Id) -> Element<'_, Message> {
         let mut content = col().spacing(12).padding(16);
 
+        if self.state.outdated {
+            content = content
+                .push(widget::text::title4("Packet"))
+                .push(widget::text::body(
+                    "The running Packet is an older version. Update it (or start the new build) to use it from the panel.",
+                ))
+                .push(widget::button::standard("Open Packet").on_press(Message::OpenPacket));
+            return self.core.applet.popup_container(content).into();
+        }
+
         if !self.state.running {
             content = content
                 .push(widget::text::title4("Packet"))

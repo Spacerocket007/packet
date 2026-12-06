@@ -18,6 +18,8 @@ const INTERFACE: &str = "io.github.nozwock.Packet1";
 pub struct Snapshot {
     /// Packet is running and answered.
     pub running: bool,
+    /// Packet runs but is a version without the applet connection.
+    pub outdated: bool,
     pub device_name: String,
     pub visible: bool,
     /// (id, name)
@@ -74,7 +76,10 @@ pub async fn snapshot() -> Snapshot {
             nearby,
             transfers,
         },
-        Err(_) => Snapshot::default(),
+        Err(_) => Snapshot {
+            outdated: true,
+            ..Default::default()
+        },
     }
 }
 
@@ -101,7 +106,37 @@ where
 }
 
 pub async fn show_window() {
-    call("ShowWindow", &()).await;
+    if let Some((name, path)) = running_target().await {
+        if let Ok(p) = proxy(name, path).await {
+            if p.call::<_, _, ()>("ShowWindow", &()).await.is_ok() {
+                return;
+            }
+            // An older Packet without this call: bring it up the normal way.
+        }
+    }
+    // Not running (or too old to answer): start the installed app, which
+    // also brings an already running one to the front.
+    for app in ["io.github.nozwock.Packet.Devel", "io.github.nozwock.Packet"] {
+        if !installed(app).await {
+            continue;
+        }
+        let _ = tokio::process::Command::new("flatpak")
+            .args(["run", app])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        return;
+    }
+}
+
+async fn installed(app: &str) -> bool {
+    tokio::process::Command::new("flatpak")
+        .args(["info", app])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success())
 }
 
 pub async fn send_files(id: String) {

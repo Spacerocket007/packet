@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 [workspace]
 
 [dependencies]
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "process"] }
 serde = "1"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
