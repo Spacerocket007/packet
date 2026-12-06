@@ -789,8 +789,11 @@ Adw.PreferencesDialog preferences_dialog {
             }
         }
 
+        // Nautilus integration removed: the group stays only for the code
+        // that still refers to the switch.
         Adw.PreferencesGroup {
             title: _("Advanced");
+            visible: false;
 
             Adw.SwitchRow nautilus_plugin_switch {
                 title: _("Nautilus Plugin");

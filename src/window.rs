@@ -271,8 +271,7 @@ mod imp {
             obj.load_app_state();
             obj.setup_gactions();
             obj.setup_preferences();
-            #[cfg(target_os = "linux")]
-            obj.setup_tray_icon();
+            // No tray icon: on COSMIC the panel applet does that job.
             obj.setup_ui();
             obj.setup_connection_monitors();
             obj.setup_notification_actions_monitor();
@@ -643,31 +642,15 @@ impl Window {
             }
         }
 
+        // The Nautilus integration is gone: take an installed plugin back out.
         if imp.settings.boolean("enable-nautilus-plugin") {
-            // Update plugin
-            // This takes care of cases of applying updates to the python extension
-            // script as well as reinstalling it if it got removed for some reason.
+            _ = imp.settings.set_boolean("enable-nautilus-plugin", false);
             let plugin = imp.nautilus_plugin.clone();
-            glib::spawn_future_local(clone!(
-                #[weak]
-                imp,
-                async move {
-                    let success = tokio_runtime()
-                        .spawn_blocking(move || plugin.install_plugin())
-                        .await
-                        .map_err(|err| anyhow::anyhow!(err))
-                        .and_then(|it| it)
-                        .inspect_err(|err| tracing::error!("{err:#}"))
-                        .is_ok();
-
-                    if !success {
-                        add_toast(
-                            imp.obj().upcast_ref(),
-                            adw::Toast::new(&gettext("Couldn't update the Nautilus plugin")),
-                        );
-                    }
-                }
-            ));
+            tokio_runtime().spawn_blocking(move || {
+                _ = plugin
+                    .uninstall_plugin()
+                    .inspect_err(|err| tracing::warn!("Removing the Nautilus plugin: {err:#}"));
+            });
         }
 
         let _signal_handle = imp.nautilus_plugin_switch.connect_active_notify(clone!(

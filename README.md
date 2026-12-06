@@ -35,7 +35,7 @@ On the COSMIC desktop, Packet can also live in the top panel: a dropdown with yo
 cosmic-applet/install.sh
 ```
 
-Then add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)). On other desktops, use Packet's tray icon (*Preferences → Tray Icon*).
+Then add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)).
 
 ## Installation
 
