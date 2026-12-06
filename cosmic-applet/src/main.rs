@@ -190,9 +190,27 @@ impl Application for PacketApplet {
             .incoming
             .iter()
             .any(|(.., status, _)| status == "waiting");
-        self.core
-            .applet
-            .icon_button(if waiting { ICON_ATTENTION } else { ICON })
+        let icon = if waiting { ICON_ATTENTION } else { ICON };
+
+        // While something is going on, say it right in the panel, so the
+        // dropdown doesn't have to be open.
+        let Some(label) = self.panel_label() else {
+            return self
+                .core
+                .applet
+                .icon_button(icon)
+                .on_press(Message::TogglePopup)
+                .into();
+        };
+        let size = self.core.applet.suggested_size(true).0;
+        let content = row()
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .push(widget::icon::from_name(icon).size(size))
+            .push(self.core.applet.text(label));
+        widget::button::custom(content)
+            .class(cosmic::theme::Button::AppletIcon)
+            .padding([4, 10])
             .on_press(Message::TogglePopup)
             .into()
     }
@@ -293,6 +311,32 @@ impl Application for PacketApplet {
 }
 
 impl PacketApplet {
+    /// A few words for the panel while a request or a send is going on.
+    fn panel_label(&self) -> Option<String> {
+        for (_, _, _, _, status, progress) in &self.state.incoming {
+            match status.as_str() {
+                "waiting" => return Some("Accept?".to_string()),
+                "receiving" => return Some(format!("{}%", (progress * 100.0) as u32)),
+                _ => {}
+            }
+        }
+        for (_, text, progress, finished) in &self.state.transfers {
+            if *finished {
+                continue;
+            }
+            return Some(if let Some(code) = text.strip_prefix("Accept on the other device · code ") {
+                format!("Code {code}")
+            } else if text.starts_with("Setting up") || text.starts_with("Connecting to the phone") {
+                "Wi-Fi…".to_string()
+            } else if text.starts_with("Sending") {
+                format!("{}%", (progress * 100.0) as u32)
+            } else {
+                "Connecting…".to_string()
+            });
+        }
+        None
+    }
+
     /// Closes the dropdown (the file chooser or window opens next), then
     /// runs the call.
     fn close_then<F>(&mut self, f: F) -> Task<Message>
