@@ -203,6 +203,9 @@ mod imp {
         pub api_connecting_timer: Cell<bool>,
         /// When the device search last (re)started.
         pub search_started: Cell<Option<std::time::Instant>>,
+        /// Bumped by every dropdown open/close and send: only the latest
+        /// delayed stop of the search may run.
+        pub search_gen: Cell<u64>,
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
@@ -2284,6 +2287,9 @@ impl Window {
     /// Stops looking for devices in a minute, if nobody is looking at them
     /// then (window hidden, dropdown closed).
     fn stop_search_later(&self) {
+        let imp = self.imp();
+        let generation = imp.search_gen.get() + 1;
+        imp.search_gen.set(generation);
         glib::timeout_add_seconds_local_once(
             60,
             clone!(
@@ -2291,6 +2297,30 @@ impl Window {
                 self,
                 move || {
                     let imp = this.imp();
+                    // Something happened since (dropdown opened again, a
+                    // send): a later timer decides.
+                    if imp.search_gen.get() != generation {
+                        return;
+                    }
+                    // Busy sending or receiving: look again in a minute.
+                    if rqs_lib::hdl::sending()
+                        || imp.receive_transfer_cache.try_lock().is_ok_and(|it| {
+                            it.as_ref().is_some_and(|c| {
+                                c.state.event().is_some_and(|e| {
+                                    !matches!(
+                                        e.msg.as_client_unchecked().state,
+                                        None | Some(rqs_lib::TransferState::Finished)
+                                            | Some(rqs_lib::TransferState::Cancelled)
+                                            | Some(rqs_lib::TransferState::Rejected)
+                                            | Some(rqs_lib::TransferState::Disconnected)
+                                    )
+                                })
+                            })
+                        })
+                    {
+                        this.stop_search_later();
+                        return;
+                    }
                     if !this.is_visible()
                         && !imp.applet_searching.get()
                         && !imp.is_recipients_dialog_opened.get()
@@ -2419,6 +2449,7 @@ impl Window {
             ApiCommand::SendText(id) => self.send_text_to(id),
             ApiCommand::Search(on) => {
                 imp.applet_searching.set(on);
+                imp.search_gen.set(imp.search_gen.get() + 1);
                 if !service_up {
                     return;
                 }
