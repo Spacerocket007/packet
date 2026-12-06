@@ -27,6 +27,8 @@ fn main() -> cosmic::iced::Result {
 struct PacketApplet {
     core: Core,
     popup: Option<Id>,
+    /// Files dropped on the panel icon, waiting for a device to be picked.
+    pending: Vec<String>,
     state: Snapshot,
     /// Per send: (last progress, when, bytes-fraction per second), to say
     /// how long is left, like the app does.
@@ -58,6 +60,12 @@ enum Message {
     Cancel(String),
     OpenPacket,
     Respond(String, bool),
+    /// Files dropped on a device card.
+    DropOn(String, Option<DroppedFiles>),
+    /// Files dropped on the panel icon: pick a device next.
+    DropOnPanel(Option<DroppedFiles>),
+    SendPending(String),
+    ClearPending,
     Quit,
     Done,
 }
@@ -103,7 +111,13 @@ impl Application for PacketApplet {
             core,
             ..Default::default()
         };
-        (app, cosmic::task::message(Message::Tick))
+        (
+            app,
+            Task::batch([
+                cosmic::task::message(Message::Tick),
+                run(packet::ensure_running()),
+            ]),
+        )
     }
 
     fn on_close_requested(&self, id: Id) -> Option<Message> {
@@ -126,22 +140,28 @@ impl Application for PacketApplet {
                 if let Some(id) = self.popup.take() {
                     return Task::batch([destroy_popup(id), run(packet::search(false))]);
                 }
-                let Some(main_id) = self.core.main_window_id() else {
-                    return Task::none();
-                };
-                let new_id = Id::unique();
-                self.popup = Some(new_id);
-                let mut settings =
-                    self.core
-                        .applet
-                        .get_popup_settings(main_id, new_id, None, None, None);
-                settings.positioner.size_limits = Limits::NONE
-                    .min_width(320.0)
-                    .max_width(380.0)
-                    .min_height(120.0)
-                    .max_height(640.0);
-                return Task::batch([get_popup(settings), run(packet::search(true))]);
+                return self.open_popup();
             }
+            Message::DropOn(id, files) => {
+                let paths = files.map(|f| f.0).unwrap_or_default();
+                if !paths.is_empty() {
+                    return run(packet::send_paths(id, paths));
+                }
+            }
+            Message::DropOnPanel(files) => {
+                let paths = files.map(|f| f.0).unwrap_or_default();
+                if !paths.is_empty() {
+                    self.pending = paths;
+                    if self.popup.is_none() {
+                        return self.open_popup();
+                    }
+                }
+            }
+            Message::SendPending(id) => {
+                let paths = std::mem::take(&mut self.pending);
+                return self.close_then(packet::send_paths(id, paths));
+            }
+            Message::ClearPending => self.pending.clear(),
             Message::PopupClosed(id) => {
                 if self.popup == Some(id) {
                     self.popup = None;
@@ -210,12 +230,8 @@ impl Application for PacketApplet {
         // While something is going on, say it right in the panel, so the
         // dropdown doesn't have to be open.
         let Some(label) = self.panel_label() else {
-            return self
-                .core
-                .applet
-                .icon_button(icon)
-                .on_press(Message::TogglePopup)
-                .into();
+            let button = self.core.applet.icon_button(icon).on_press(Message::TogglePopup);
+            return drop_target(button, Message::DropOnPanel);
         };
         let size = self.core.applet.suggested_size(true).0;
         let content = row()
@@ -223,11 +239,11 @@ impl Application for PacketApplet {
             .align_y(Alignment::Center)
             .push(widget::icon::from_name(icon).size(size))
             .push(self.core.applet.text(label));
-        widget::button::custom(content)
+        let button = widget::button::custom(content)
             .class(cosmic::theme::Button::AppletIcon)
             .padding([4, 10])
-            .on_press(Message::TogglePopup)
-            .into()
+            .on_press(Message::TogglePopup);
+        drop_target(button, Message::DropOnPanel)
     }
 
     fn view_window(&self, _id: Id) -> Element<'_, Message> {
@@ -269,6 +285,30 @@ impl Application for PacketApplet {
                 .get(&format!("in:{}", incoming.0))
                 .and_then(|(_, _, rate)| time_left(1.0 - incoming.5, *rate));
             content = content.push(incoming_card(incoming, left));
+        }
+
+        // Files dropped on the panel icon, waiting for a device.
+        if !self.pending.is_empty() {
+            let n = self.pending.len();
+            content = content.push(card(
+                row()
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .push(widget::icon::from_name("document-send-symbolic").size(24))
+                    .push(
+                        widget::text::body(if n == 1 {
+                            "1 file ready. Pick a device below.".to_string()
+                        } else {
+                            format!("{n} files ready. Pick a device below.")
+                        })
+                        .width(Length::Fill),
+                    )
+                    .push(
+                        widget::button::icon(widget::icon::from_name("window-close-symbolic"))
+                            .on_press(Message::ClearPending),
+                    )
+                    .into(),
+            ));
         }
 
         // Nearby devices.
@@ -330,6 +370,24 @@ impl Application for PacketApplet {
 }
 
 impl PacketApplet {
+    fn open_popup(&mut self) -> Task<Message> {
+        let Some(main_id) = self.core.main_window_id() else {
+            return Task::none();
+        };
+        let new_id = Id::unique();
+        self.popup = Some(new_id);
+        let mut settings = self
+            .core
+            .applet
+            .get_popup_settings(main_id, new_id, None, None, None);
+        settings.positioner.size_limits = Limits::NONE
+            .min_width(320.0)
+            .max_width(380.0)
+            .min_height(120.0)
+            .max_height(640.0);
+        Task::batch([get_popup(settings), run(packet::search(true))])
+    }
+
     /// A few words for the panel while a request or a send is going on.
     fn panel_label(&self) -> Option<String> {
         for (_, _, _, _, status, progress) in &self.state.incoming {
@@ -446,6 +504,13 @@ impl PacketApplet {
                     *progress as f32,
                 ));
             }
+        } else if !self.pending.is_empty() {
+            inner = inner.push(
+                widget::button::suggested("Send")
+                    .leading_icon(widget::icon::from_name("document-send-symbolic"))
+                    .on_press(Message::SendPending(id.to_string()))
+                    .width(Length::Fill),
+            );
         } else {
             inner = inner.push(
                 row()
@@ -464,7 +529,15 @@ impl PacketApplet {
                     ),
             );
         }
-        card(inner.into())
+        // Files dragged onto the card go straight to this device.
+        let id = id.to_string();
+        drop_target(
+            widget::container(inner)
+                .padding(14)
+                .width(Length::Fill)
+                .class(cosmic::theme::Container::Card),
+            move |files| Message::DropOn(id.clone(), files),
+        )
     }
 }
 
@@ -610,4 +683,60 @@ fn incoming_card<'a>(
 /// The connection is still being set up (nothing to time yet).
 fn is_setup(link: &str) -> bool {
     link.starts_with("Setting up") || link.starts_with("Waiting for") || link.starts_with("Phone joined")
+}
+
+/// Files dragged in from a file manager (a text/uri-list).
+#[derive(Debug, Clone)]
+pub struct DroppedFiles(Vec<String>);
+
+impl cosmic::iced::clipboard::mime::AllowedMimeTypes for DroppedFiles {
+    fn allowed() -> std::borrow::Cow<'static, [String]> {
+        std::borrow::Cow::Owned(vec!["text/uri-list".to_string()])
+    }
+}
+
+impl TryFrom<(Vec<u8>, String)> for DroppedFiles {
+    type Error = ();
+
+    fn try_from((data, _mime): (Vec<u8>, String)) -> Result<Self, ()> {
+        let text = String::from_utf8(data).map_err(|_| ())?;
+        let paths: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter_map(|l| l.strip_prefix("file://"))
+            .map(percent_decode)
+            .collect();
+        if paths.is_empty() { Err(()) } else { Ok(DroppedFiles(paths)) }
+    }
+}
+
+/// "%20" and friends back to characters.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Accepts files dropped on `child`.
+fn drop_target<'a>(
+    child: impl Into<Element<'a, Message>>,
+    on_drop: impl Fn(Option<DroppedFiles>) -> Message + 'static,
+) -> Element<'a, Message> {
+    cosmic::widget::dnd_destination::dnd_destination_for_data(child, move |data, _action| {
+        on_drop(data)
+    })
+    .into()
 }

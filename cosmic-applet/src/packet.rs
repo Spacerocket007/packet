@@ -151,6 +151,29 @@ pub async fn send_files(id: String) {
     call("SendFiles", &(id,)).await;
 }
 
+pub async fn send_paths(id: String, paths: Vec<String>) {
+    call("SendPaths", &(id, paths)).await;
+}
+
+/// The panel is where Packet lives on COSMIC: start it hidden when it
+/// isn't running (it shows its window by itself on the very first start).
+pub async fn ensure_running() {
+    if running_target().await.is_some() {
+        return;
+    }
+    for app in ["io.github.nozwock.Packet.Devel", "io.github.nozwock.Packet"] {
+        if !installed(app).await {
+            continue;
+        }
+        let _ = tokio::process::Command::new("flatpak")
+            .args(["run", app, "--background"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        return;
+    }
+}
+
 pub async fn send_text(id: String) {
     call("SendText", &(id,)).await;
 }

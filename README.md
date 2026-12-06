@@ -29,23 +29,25 @@ While a send gets going, the device card says what is happening: connecting over
 
 ### In the COSMIC panel
 
-On the COSMIC desktop, Packet can also live in the top panel: a dropdown with your visibility, the devices nearby (each with **Files** and **Text**) and the progress of a send. Packet has to be installed (above); the applet talks to it in the background.
+On the COSMIC desktop, Packet lives in the top panel. The applet starts Packet in the background when you log in (no separate auto-start), and its dropdown shows your visibility, the devices nearby and every request and send:
+
+- **Send:** *Files* on a device card opens the file picker and sends, or drag files onto a device card, or onto the panel icon and then pick a device. The window stays closed; the steps (code, Wi-Fi setup, time left) show in the panel.
+- **Receive:** a dot on the icon means someone wants to send you something. Check the code and accept right in the dropdown.
+- **The window** opens on the very first start for the setup, and after that only with *Open Packet*. Closing it puts Packet back in the panel; quit from the dropdown.
+
+Packet has to be installed (above). Then build and add the applet:
 
 ```sh
 cosmic-applet/install.sh
 ```
 
-Then add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)).
+and add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)). Packet can read (not change) your home folder, so files dropped from the file manager can be sent.
 
 **Why COSMIC only?** A classic tray icon, as GNOME (with an extension), KDE and others offer it, can only show a plain text menu: no device cards, codes or progress. COSMIC lets a program put its own popup in the panel, which is what this applet is. On other desktops Packet is used from its window.
 
 ### Visible or hidden
 
 The switch next to *Ready* at the bottom of the window (also in the panel dropdown and in Preferences) decides whether devices nearby can find this computer. Hidden, Packet stops advertising itself over Bluetooth and turns down connections; you can still send to others.
-
-### Hiding the window (COSMIC)
-
-On COSMIC, the arrow button next to the menu (*Hide to Panel*) puts the window away while Packet keeps running, so phones can still find it and send to it. The panel applet's *Open Packet* brings it back, and once the applet is in use, closing the window also just hides it; quit from the dropdown. Elsewhere, closing the window quits Packet.
 
 ## Installation
 
