@@ -201,6 +201,8 @@ mod imp {
         /// Sends still reaching the phone: their text counts the seconds.
         pub api_connecting: RefCell<std::collections::HashSet<String>>,
         pub api_connecting_timer: Cell<bool>,
+        /// Sends from the panel whose files haven't started moving yet.
+        pub api_unsent: RefCell<std::collections::HashSet<String>>,
         /// When the device search last (re)started.
         pub search_started: Cell<Option<std::time::Instant>>,
         /// Bumped by every dropdown open/close and send: only the latest
@@ -2004,9 +2006,13 @@ impl Window {
             state,
             S::Initial | S::SentUkeyClientInit | S::SentUkeyClientFinish
         ) && code.is_empty();
-        // Failed before the phone ever showed the code: it was never reached.
+        // Failed before any file moved, and not declined: the phone dropped
+        // the connection while setting up (it happens), so one more go.
         let never_reached = matches!(state, S::Disconnected)
-            && imp.api_connecting.borrow().contains(id);
+            && (imp.api_connecting.borrow().contains(id) || imp.api_unsent.borrow().contains(id));
+        if matches!(state, S::SendingFiles) || finished {
+            imp.api_unsent.borrow_mut().remove(id);
+        }
         if still_connecting {
             imp.api_connecting.borrow_mut().insert(id.to_string());
             self.start_connecting_timer();
@@ -2029,10 +2035,12 @@ impl Window {
             if let Some(send) = retry {
                 tracing::info!(id, "Couldn't reach the phone, trying once more");
                 imp.api_connecting.borrow_mut().insert(id.to_string());
-                self.set_api_transfer(id, gettext("Didn’t reach the phone, trying again…"), 0.0, false);
+                imp.api_unsent.borrow_mut().insert(id.to_string());
+                self.set_api_transfer(id, gettext("The phone dropped the connection, trying again…"), 0.0, false);
                 self.queue_send(send);
                 return;
             }
+            imp.api_unsent.borrow_mut().remove(id);
             text = gettext("Couldn’t reach the phone · unlock it, keep it close and try again");
         }
         if finished {
@@ -2390,6 +2398,7 @@ impl Window {
             ),
             ob: payload,
         };
+        imp.api_unsent.borrow_mut().insert(id.clone());
         imp.quiet_sends
             .borrow_mut()
             .insert(id, (send.clone(), false));
