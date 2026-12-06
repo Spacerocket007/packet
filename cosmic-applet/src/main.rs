@@ -28,6 +28,22 @@ struct PacketApplet {
     core: Core,
     popup: Option<Id>,
     state: Snapshot,
+    /// Per send: (last progress, when, bytes-fraction per second), to say
+    /// how long is left, like the app does.
+    speed: std::collections::HashMap<String, (f64, std::time::Instant, f64)>,
+}
+
+/// "About 4 s left", from the fraction still to go and the rate.
+fn time_left(rest: f64, rate: f64) -> Option<String> {
+    if rate <= 0.0 {
+        return None;
+    }
+    let secs = (rest / rate).ceil() as u64;
+    Some(if secs < 60 {
+        format!("About {} s left", secs.max(1))
+    } else {
+        format!("About {} min {} s left", secs / 60, secs % 60)
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -135,7 +151,25 @@ impl Application for PacketApplet {
             Message::Tick | Message::Done => {
                 return cosmic::task::future(async { Message::State(packet::snapshot().await) });
             }
-            Message::State(state) => self.state = state,
+            Message::State(state) => {
+                let now = std::time::Instant::now();
+                for (id, _, progress, finished) in &state.transfers {
+                    if *finished || *progress <= 0.0 {
+                        self.speed.remove(id);
+                        continue;
+                    }
+                    let entry = self.speed.entry(id.clone()).or_insert((*progress, now, 0.0));
+                    let dt = now.duration_since(entry.1).as_secs_f64();
+                    if dt >= 0.3 && *progress > entry.0 {
+                        let rate = (*progress - entry.0) / dt;
+                        // Smooth it so the time doesn't jump around.
+                        entry.2 = if entry.2 > 0.0 { entry.2 * 0.6 + rate * 0.4 } else { rate };
+                        entry.0 = *progress;
+                        entry.1 = now;
+                    }
+                }
+                self.state = state;
+            }
             Message::SetVisible(on) => {
                 self.state.visible = on;
                 return run(packet::set_visible(on));
@@ -276,9 +310,31 @@ impl PacketApplet {
         let transfer = self.state.transfers.iter().find(|(t, ..)| t == id);
         let busy = transfer.is_some_and(|(_, _, _, finished)| !finished);
 
-        let status = match transfer {
-            Some((_, text, _, _)) => text.as_str(),
-            None => "Ready to receive",
+        // The same words as the app: what the connection is doing, then the
+        // time left and how the file is going out.
+        let mut code: Option<&str> = None;
+        let status: String = match transfer {
+            Some((_, text, progress, false)) => {
+                if let Some(c) = text.strip_prefix("Accept on the other device · code ") {
+                    code = Some(c);
+                    "Accept on the other device".to_string()
+                } else if text.starts_with("Sending over direct Wi-Fi") {
+                    let left = self
+                        .speed
+                        .get(id)
+                        .and_then(|(_, _, rate)| time_left(1.0 - progress, *rate));
+                    match left {
+                        Some(left) => format!("{left} · Direct Wi-Fi"),
+                        None => "Direct Wi-Fi".to_string(),
+                    }
+                } else if text.starts_with("Sending over Bluetooth") {
+                    "Over Bluetooth, this is slow".to_string()
+                } else {
+                    text.clone()
+                }
+            }
+            Some((_, text, _, true)) => text.clone(),
+            None => "Ready to receive".to_string(),
         };
         let mut top = row()
             .spacing(12)
@@ -299,6 +355,14 @@ impl PacketApplet {
         }
 
         let mut inner = col().spacing(10).push(top);
+        if let Some(code) = code {
+            inner = inner.push(
+                row()
+                    .align_y(Alignment::Center)
+                    .push(widget::text::caption("Check the code matches").width(Length::Fill))
+                    .push(widget::text::title3(code)),
+            );
+        }
         if busy {
             if let Some((_, _, progress, _)) = transfer {
                 inner = inner.push(cosmic::iced::widget::progress_bar(
