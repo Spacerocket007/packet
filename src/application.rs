@@ -42,6 +42,24 @@ mod imp {
     impl ObjectImpl for Application {}
 
     impl ApplicationImpl for Application {
+        /// "Open With → Packet" in a file manager: send those files.
+        fn open(&self, files: &[gio::File], _hint: &str) {
+            debug!(count = files.len(), "GtkApplication<Application>::open");
+            if self.window.get().is_none() {
+                // Set up without showing the window; it shows only if needed.
+                self.start_in_background.set(true);
+                self.activate();
+            }
+            let paths: Vec<String> = files
+                .iter()
+                .filter_map(|f| f.path())
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            if !paths.is_empty() {
+                self.obj().main_window().send_opened_files(paths);
+            }
+        }
+
         fn activate(&self) {
             debug!("GtkApplication<Application>::activate");
             self.parent_activate();
@@ -370,6 +388,15 @@ impl Default for Application {
         glib::Object::builder()
             .property("application-id", APP_ID)
             .property("resource-base-path", "/io/github/nozwock/Packet/")
+            // Files from a file manager's "Open With → Packet".
+            .property("flags", gio::ApplicationFlags::HANDLES_OPEN)
             .build()
     }
+}
+
+/// Where files to send go (the window then shows them and the devices).
+pub fn send_files_sender(win: &Window) -> Option<async_channel::Sender<Vec<String>>> {
+    win.application()
+        .and_downcast::<Application>()
+        .map(|app| app.imp().send_files_channel.0.clone())
 }

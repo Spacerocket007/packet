@@ -2132,6 +2132,29 @@ impl Window {
         });
     }
 
+    /// Files from "Open With → Packet": on COSMIC with one device nearby they
+    /// go straight to it (progress in the panel); otherwise the window opens
+    /// with the files, to pick a device.
+    pub fn send_opened_files(&self, paths: Vec<String>) {
+        let only_device = {
+            let nearby = self.imp().nearby.borrow();
+            match nearby.as_slice() {
+                [one] => Some(one.id.clone()),
+                _ => None,
+            }
+        };
+        if on_cosmic() && let Some(id) = only_device {
+            self.send_quietly(&id, rqs_lib::OutboundPayload::Files(paths));
+            return;
+        }
+        let tx = crate::application::send_files_sender(self);
+        glib::spawn_future_local(async move {
+            if let Some(tx) = tx {
+                _ = tx.send(paths).await;
+            }
+        });
+    }
+
     /// The file picker on its own (no window), then a send to `id`.
     fn pick_and_send_quietly(&self, id: String) {
         gtk::FileDialog::new().open_multiple(

@@ -2,7 +2,7 @@
 Name=Packet
 Comment=Share files easily
 Type=Application
-Exec=packet
+Exec=packet %F
 Terminal=false
 Categories=GNOME;GTK;Utility;Network;
 # Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
@@ -11,3 +11,5 @@ Keywords=Gnome;GTK;Quick;Nearby;Share;
 Icon=@icon@
 StartupNotify=true
 DBusActivatable=true
+# Listed under "Open With" for files, to send them (never the default app).
+MimeType=application/octet-stream;application/pdf;application/zip;application/x-7z-compressed;application/x-tar;application/gzip;application/x-cd-image;application/vnd.android.package-archive;application/x-executable;application/x-msdownload;application/json;text/plain;text/csv;image/jpeg;image/png;image/gif;image/webp;image/heic;image/svg+xml;video/mp4;video/x-matroska;video/quicktime;video/webm;audio/mpeg;audio/ogg;audio/flac;audio/x-wav;audio/mp4;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;

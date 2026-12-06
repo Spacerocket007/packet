@@ -31,7 +31,7 @@ While a send gets going, the device card says what is happening: connecting over
 
 On the COSMIC desktop, Packet lives in the top panel. The applet starts Packet in the background when you log in (no separate auto-start), and its dropdown shows your visibility, the devices nearby and every request and send:
 
-- **Send:** *Files* on a device card opens the file picker and sends, or drag files onto a device card, or onto the panel icon and then pick a device. The window stays closed; the steps (code, Wi-Fi setup, time left) show in the panel.
+- **Send:** *Files* on a device card opens the file picker and sends. From any file manager, right-click files → *Open With* → *Packet*: with one device nearby they go straight to it, otherwise the window opens to pick one. The window stays closed for the rest; the steps (code, Wi-Fi setup, time left) show in the panel. (Dragging onto the panel isn't possible yet: COSMIC's panel doesn't pass drags on to applets.)
 - **Receive:** a dot on the icon means someone wants to send you something. Check the code and accept right in the dropdown.
 - **The window** opens on the very first start for the setup, and after that only with *Open Packet*. Closing it puts Packet back in the panel; quit from the dropdown.
 
@@ -41,7 +41,7 @@ Packet has to be installed (above). Then build and add the applet:
 cosmic-applet/install.sh
 ```
 
-and add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)). Packet can read (not change) your home folder, so files dropped from the file manager can be sent.
+and add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)). Packet can read (not change) your home folder, so files from the file manager can be sent.
 
 **Why COSMIC only?** A classic tray icon, as GNOME (with an extension), KDE and others offer it, can only show a plain text menu: no device cards, codes or progress. COSMIC lets a program put its own popup in the panel, which is what this applet is. On other desktops Packet is used from its window.
 
