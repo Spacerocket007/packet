@@ -112,7 +112,7 @@ impl Application for PacketApplet {
 
     fn subscription(&self) -> Subscription<Message> {
         // Quicker while the dropdown is open (progress), slow otherwise.
-        let every = if self.popup.is_some() {
+        let every = if self.popup.is_some() || self.panel_label().is_some() {
             Duration::from_millis(500)
         } else {
             Duration::from_secs(2)
