@@ -71,6 +71,7 @@ pub async fn snapshot() -> Snapshot {
     match p.call::<_, _, State>("State", &()).await {
         Ok((device_name, visible, nearby, transfers)) => Snapshot {
             running: true,
+            outdated: false,
             device_name,
             visible,
             nearby,
