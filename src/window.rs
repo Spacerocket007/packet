@@ -2352,6 +2352,15 @@ impl Window {
         imp.hide_to_panel_button.set_visible(on_cosmic());
         // On COSMIC the panel applet starts Packet: no separate Auto Start.
         imp.auto_start_switch.set_visible(!on_cosmic());
+        if on_cosmic() && imp.settings.boolean("auto-start") {
+            // The applet does it now: drop the old login entry.
+            _ = set_autostart(false);
+            let _g = SignalBlockGuard::new(
+                &*imp.auto_start_switch,
+                &imp.auto_start_switch_handler_id,
+            );
+            _ = imp.settings.set_boolean("auto-start", false);
+        }
         imp.hide_to_panel_button.connect_clicked(clone!(
             #[weak(rename_to = this)]
             self,
