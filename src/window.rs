@@ -292,14 +292,8 @@ mod imp {
                 self.obj().set_visible(false);
                 return glib::Propagation::Stop;
             }
-            if self.is_background_allowed.get()
-                && self.settings.boolean("run-in-background")
-                && !self.should_quit.get()
-            {
-                tracing::info!("Running Packet in background");
-                self.obj().set_visible(false);
-                return glib::Propagation::Stop;
-            }
+            // "Run in Background" is gone: closing quits, unless the window
+            // goes to the COSMIC panel (above).
 
             tracing::debug!("GtkApplicationWindow<Window>::close");
 
@@ -1163,8 +1157,8 @@ impl Window {
     }
 
     fn request_background_at_start(&self) {
-        let is_run_in_background = self.imp().settings.boolean("run-in-background");
-        if !is_run_in_background {
+        // "Run in Background" is gone (Hide to Panel replaces it on COSMIC).
+        if true {
             return;
         }
 
@@ -2115,9 +2109,7 @@ impl Window {
             .root_stack
             .visible_child_name()
             .is_some_and(|n| n == "main_page");
-        if !imp.applet_seen.replace(true) {
-            imp.hide_to_panel_button.set_visible(true);
-        }
+        imp.applet_seen.set(true);
         match cmd {
             ApiCommand::ShowWindow => self.present(),
             ApiCommand::Quit => {
@@ -2256,8 +2248,11 @@ impl Window {
             )
             .build();
 
-        // Shown once the panel applet is in use: the window can go away and
-        // come back from the panel.
+        // On COSMIC the window can go to the panel (the Packet applet, or
+        // opening Packet again, brings it back).
+        let on_cosmic = std::env::var("XDG_CURRENT_DESKTOP")
+            .is_ok_and(|d| d.to_uppercase().contains("COSMIC"));
+        imp.hide_to_panel_button.set_visible(on_cosmic);
         imp.hide_to_panel_button.connect_clicked(clone!(
             #[weak(rename_to = this)]
             self,

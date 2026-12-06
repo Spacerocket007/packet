@@ -43,9 +43,9 @@ Then add it under *Settings → Desktop → Panel → Configure panel applets*. 
 
 The switch next to *Ready* at the bottom of the window (also in the panel dropdown and in Preferences) decides whether devices nearby can find this computer. Hidden, Packet stops advertising itself over Bluetooth and turns down connections; you can still send to others.
 
-### Running in the background
+### Hiding the window (COSMIC)
 
-With *Run in Background* on (Preferences), closing the window leaves Packet running, so phones can still find it and send to it. Once the COSMIC panel applet is in use, closing the window always just hides it; quit from the dropdown.
+On COSMIC, the arrow button next to the menu (*Hide to Panel*) puts the window away while Packet keeps running, so phones can still find it and send to it. The panel applet's *Open Packet* brings it back, and once the applet is in use, closing the window also just hides it; quit from the dropdown. Elsewhere, closing the window quits Packet.
 
 ## Installation
 

@@ -784,7 +784,10 @@ Adw.PreferencesDialog preferences_dialog {
         }
 
         Adw.PreferencesGroup {
+            // Replaced by Hide to Panel (COSMIC): kept hidden for the code
+            // that still refers to it.
             Adw.SwitchRow run_in_background_switch {
+                visible: false;
                 title: _("Run in Background");
                 subtitle: _("Allow running in the background");
             }
