@@ -153,61 +153,77 @@ impl Application for PacketApplet {
     }
 
     fn view_window(&self, _id: Id) -> Element<'_, Message> {
-        let mut content = col().spacing(12).padding(16);
+        let mut content = col().spacing(14).padding(16);
 
-        if self.state.outdated {
+        if self.state.outdated || !self.state.running {
+            let text = if self.state.outdated {
+                "The running Packet is an older version. Update it to use it from the panel."
+            } else {
+                "Packet isn't running."
+            };
             content = content
-                .push(widget::text::title4("Packet"))
-                .push(widget::text::body(
-                    "The running Packet is an older version. Update it (or start the new build) to use it from the panel.",
-                ))
-                .push(widget::button::standard("Open Packet").on_press(Message::OpenPacket));
-            return self.core.applet.popup_container(content).into();
-        }
-
-        if !self.state.running {
-            content = content
-                .push(widget::text::title4("Packet"))
-                .push(widget::text::body("Packet isn't running."))
-                .push(widget::button::suggested("Start Packet").on_press(Message::OpenPacket));
+                .push(header(None, "Packet", "Send files to devices nearby"))
+                .push(card(widget::text::body(text).into()))
+                .push(
+                    widget::button::suggested("Start Packet")
+                        .on_press(Message::OpenPacket)
+                        .width(Length::Fill),
+                );
             return self.core.applet.popup_container(content).into();
         }
 
         // Header: who we are, and whether others can see us.
-        let header = row()
-            .spacing(12)
-            .align_y(Alignment::Center)
-            .push(
-                col()
-                    .width(Length::Fill)
-                    .push(widget::text::title4("Packet"))
-                    .push(widget::text::caption(format!(
-                        "Visible as “{}”",
-                        self.state.device_name
-                    ))),
-            )
-            .push(widget::toggler(self.state.visible).on_toggle(Message::SetVisible));
-        content = content.push(header).push(widget::divider::horizontal::default());
+        let subtitle = if self.state.visible {
+            format!("Visible as “{}”", self.state.device_name)
+        } else {
+            "Hidden from others".to_string()
+        };
+        content = content.push(header(
+            Some(widget::toggler(self.state.visible).on_toggle(Message::SetVisible).into()),
+            "Packet",
+            &subtitle,
+        ));
 
-        content = content.push(widget::text::heading("Nearby"));
+        // Nearby devices.
+        let searching = if self.state.nearby.is_empty() {
+            "Looking…"
+        } else {
+            ""
+        };
+        content = content.push(
+            row()
+                .align_y(Alignment::Center)
+                .push(widget::text::heading("Nearby").width(Length::Fill))
+                .push(widget::text::caption(searching)),
+        );
         if self.state.nearby.is_empty() {
-            content = content.push(widget::text::body(
-                "Looking for devices… Unlock the phone and set Quick Share to Everyone. No pairing needed.",
+            content = content.push(card(
+                row()
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .push(widget::icon::from_name("phone-symbolic").size(32))
+                    .push(
+                        col()
+                            .spacing(2)
+                            .push(widget::text::body("Nothing nearby yet"))
+                            .push(widget::text::caption(
+                                "Unlock the phone and set Quick Share to Everyone. No pairing needed.",
+                            )),
+                    )
+                    .into(),
             ));
         }
         for (id, name) in &self.state.nearby {
             content = content.push(self.device_card(id, name));
         }
 
-        content = content
-            .push(widget::divider::horizontal::default())
-            .push(
-                widget::container(
-                    widget::button::text("Open Packet").on_press(Message::OpenPacket),
-                )
-                .width(Length::Fill)
-                .align_x(cosmic::iced::alignment::Horizontal::Right),
-            );
+        // Footer.
+        content = content.push(
+            widget::button::standard("Open Packet")
+                .leading_icon(widget::icon::from_name("window-new-symbolic"))
+                .on_press(Message::OpenPacket)
+                .width(Length::Fill),
+        );
 
         self.core.applet.popup_container(content).into()
     }
@@ -233,37 +249,126 @@ impl PacketApplet {
 
     fn device_card<'a>(&'a self, id: &'a str, name: &'a str) -> Element<'a, Message> {
         let transfer = self.state.transfers.iter().find(|(t, ..)| t == id);
-
-        let mut top = row()
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .push(widget::icon::from_name("phone-symbolic").size(24))
-            .push(widget::text::heading(name).width(Length::Fill));
-
         let busy = transfer.is_some_and(|(_, _, _, finished)| !finished);
+
+        let status = match transfer {
+            Some((_, text, _, _)) => text.as_str(),
+            None => "Ready to receive",
+        };
+        let mut top = row()
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .push(avatar(name))
+            .push(
+                col()
+                    .spacing(2)
+                    .width(Length::Fill)
+                    .push(widget::text::heading(name))
+                    .push(widget::text::caption(status)),
+            );
         if busy {
-            top = top.push(widget::button::text("Cancel").on_press(Message::Cancel(id.to_string())));
-        } else {
-            top = top
-                .push(widget::button::suggested("Files").on_press(Message::SendFiles(id.to_string())))
-                .push(widget::button::standard("Text").on_press(Message::SendText(id.to_string())));
+            top = top.push(
+                widget::button::icon(widget::icon::from_name("window-close-symbolic"))
+                    .on_press(Message::Cancel(id.to_string())),
+            );
         }
 
-        let mut card = col().spacing(8).push(top);
-        if let Some((_, text, progress, finished)) = transfer {
-            card = card.push(widget::text::caption(text.as_str()));
-            if !finished && *progress > 0.0 {
-                card = card.push(cosmic::iced::widget::progress_bar(
+        let mut inner = col().spacing(10).push(top);
+        if busy {
+            if let Some((_, _, progress, _)) = transfer {
+                inner = inner.push(cosmic::iced::widget::progress_bar(
                     0.0..=1.0,
                     *progress as f32,
                 ));
             }
+        } else {
+            inner = inner.push(
+                row()
+                    .spacing(8)
+                    .push(
+                        widget::button::suggested("Files")
+                            .leading_icon(widget::icon::from_name("document-send-symbolic"))
+                            .on_press(Message::SendFiles(id.to_string()))
+                            .width(Length::Fill),
+                    )
+                    .push(
+                        widget::button::standard("Text")
+                            .leading_icon(widget::icon::from_name("insert-text-symbolic"))
+                            .on_press(Message::SendText(id.to_string()))
+                            .width(Length::Fill),
+                    ),
+            );
         }
-
-        widget::container(card)
-            .padding(12)
-            .width(Length::Fill)
-            .class(cosmic::theme::Container::Card)
-            .into()
+        card(inner.into())
     }
+}
+
+/// The top of the dropdown: app icon, title and subtitle, and an optional
+/// control on the right.
+fn header<'a>(control: Option<Element<'a, Message>>, title: &'a str, subtitle: &str) -> Element<'a, Message> {
+    let icon = widget::container(widget::icon::from_name(ICON).size(24))
+        .padding(10)
+        .class(cosmic::theme::Container::custom(|theme| {
+            let accent: cosmic::iced::Color = theme.cosmic().accent_color().into();
+            cosmic::iced::widget::container::Style {
+                background: Some(cosmic::iced::Background::Color(accent.scale_alpha(0.18))),
+                icon_color: Some(accent),
+                border: cosmic::iced::Border {
+                    radius: 12.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }));
+    let mut r = row()
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .push(icon)
+        .push(
+            col()
+                .width(Length::Fill)
+                .push(widget::text::title3(title))
+                .push(widget::text::caption(subtitle.to_string())),
+        );
+    if let Some(control) = control {
+        r = r.push(control);
+    }
+    r.into()
+}
+
+/// A rounded card, like the sections of COSMIC's own applets.
+fn card(content: Element<'_, Message>) -> Element<'_, Message> {
+    widget::container(content)
+        .padding(14)
+        .width(Length::Fill)
+        .class(cosmic::theme::Container::Card)
+        .into()
+}
+
+/// A round badge with the device's initials, in the accent colour.
+fn avatar(name: &str) -> Element<'static, Message> {
+    let initials: String = name
+        .split_whitespace()
+        .filter_map(|w| w.chars().find(|c| c.is_alphanumeric()))
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    widget::container(widget::text::heading(initials))
+        .width(Length::Fixed(40.0))
+        .height(Length::Fixed(40.0))
+        .center_x(Length::Fixed(40.0))
+        .center_y(Length::Fixed(40.0))
+        .class(cosmic::theme::Container::custom(|theme| {
+            let accent: cosmic::iced::Color = theme.cosmic().accent_color().into();
+            cosmic::iced::widget::container::Style {
+                background: Some(cosmic::iced::Background::Color(accent)),
+                text_color: Some(cosmic::iced::Color::WHITE),
+                border: cosmic::iced::Border {
+                    radius: 20.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
 }
