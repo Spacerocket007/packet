@@ -79,7 +79,9 @@ The panel icon builds from the source with `cosmic-applet/install.sh` (needs Rus
 - **NetworkManager**, which Packet uses to join the phone's direct Wi-Fi network when sending.
 - For **receiving without a shared network**: a Wi-Fi card that can run a hotspot (most Intel and recent cards can). Packet offers a one-time setup on first start (also under *Preferences → Without a Shared Network*). It asks for your password once to install `hostapd`, `dnsmasq` and a small helper that starts the direct Wi-Fi connection.
 
-Without that setup, receiving still works over a shared Wi-Fi network, like the original, or over Bluetooth alone (slow). Turning off *Direct Connection* in Preferences limits Packet to devices on your Wi-Fi network.
+Without that setup, files from the phone come over Bluetooth only, which is slow.
+
+If you turn off *Direct Connection* in Preferences, Packet works only with phones on your Wi-Fi network, like the original app.
 
 [upstream]: https://github.com/nozwock/packet
 [releases]: https://github.com/Spacerocket007/packet/releases
