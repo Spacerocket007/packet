@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <releases>
+  <release version="1.0.2" date="2026-12-07">
+    <description translatable="no">
+      <ul>
+        <li>Sending to a phone: if the laptop doesn't find the phone's Wi-Fi right away, it searches again sooner, so the phone doesn't give up while it waits.</li>
+        <li>Sending from the panel: if the phone drops the Bluetooth connection while setting up, Packet waits until the phone is back and tries once more by itself.</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.0.1" date="2026-12-07">
     <description translatable="no">
       <ul>
