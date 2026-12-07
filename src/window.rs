@@ -114,8 +114,6 @@ mod imp {
         #[template_child]
         pub prefer_direct_switch: TemplateChild<adw::SwitchRow>,
         #[template_child]
-        pub keep_wifi_switch: TemplateChild<adw::SwitchRow>,
-        #[template_child]
         pub fast_transfer_setup_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub fast_transfer_setup_button: TemplateChild<gtk::Button>,
@@ -553,21 +551,6 @@ impl Window {
             .build();
         imp.settings
             .bind(
-                "keep-wifi-during-transfers",
-                &imp.keep_wifi_switch.get(),
-                "active",
-            )
-            .build();
-        imp.settings
-            .bind(
-                "offline-transfers",
-                &imp.keep_wifi_switch.get(),
-                "sensitive",
-            )
-            .get_only()
-            .build();
-        imp.settings
-            .bind(
                 "prefer-direct-wifi",
                 &imp.prefer_direct_switch.get(),
                 "active",
@@ -610,13 +593,6 @@ impl Window {
                 }
             ),
         );
-        imp.settings
-            .connect_changed(Some("keep-wifi-during-transfers"), |settings, _| {
-                rqs_lib::set_offline_transfers(
-                    settings.boolean("offline-transfers"),
-                    settings.boolean("keep-wifi-during-transfers"),
-                );
-            });
         imp.fast_transfer_setup_button.connect_clicked(clone!(
             #[weak(rename_to = this)]
             self,
@@ -4146,10 +4122,9 @@ impl Window {
     fn setup_rqs_service(&self) -> glib::JoinHandle<()> {
         let imp = self.imp();
 
-        rqs_lib::set_offline_transfers(
-            imp.settings.boolean("offline-transfers"),
-            imp.settings.boolean("keep-wifi-during-transfers"),
-        );
+        // Wi-Fi is always paused during a transfer: the fastest way, and
+        // independent of whatever network the laptop is on.
+        rqs_lib::set_offline_transfers(imp.settings.boolean("offline-transfers"), false);
         // Direct connection on means direct Wi-Fi also on a shared network.
         rqs_lib::set_prefer_direct(imp.settings.boolean("offline-transfers"));
 

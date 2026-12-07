@@ -56,9 +56,5 @@
       <default>true</default>
       <summary>Don't announce on the local network, so phones always send over the direct Wi-Fi link</summary>
     </key>
-    <key name="keep-wifi-during-transfers" type="b">
-      <default>false</default>
-      <summary>Keep the Wi-Fi connection during transfers instead of pausing it for a free 5 GHz channel</summary>
-    </key>
   </schema>
 </schemalist>
