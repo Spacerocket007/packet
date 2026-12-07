@@ -61,16 +61,21 @@ pub fn handle_recipient_card_clicked(win: &Window, list_box: &gtk::ListBox, row:
         get_model_item_from_listbox_row::<SendRequestState>(&imp.recipient_model, list_box, row)
             .expect("Index should be valid since model and ListBox are related");
 
-    emit_send_request(win, &model_item);
-
     // Only reset this on Cancelled
     row.set_activatable(false);
+    let (w, row) = (win.clone(), row.clone());
+    win.before_send(
+        move || emit_send_request(&w, &model_item),
+        // Not sent after all: the card can be tapped again.
+        move || row.set_activatable(true),
+    );
 }
 
 /// Starts sending to a device without a click on its card (a tile tapped on
 /// the main page).
 pub fn send_to(win: &Window, model_item: &SendRequestState) {
-    emit_send_request(win, model_item);
+    let (w, item) = (win.clone(), model_item.clone());
+    win.before_send(move || emit_send_request(&w, &item), || {});
 }
 
 fn emit_send_request(win: &Window, model_item: &SendRequestState) {

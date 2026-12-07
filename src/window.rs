@@ -214,6 +214,9 @@ mod imp {
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
+        /// The answer to the radar-channel question, until Packet restarts:
+        /// (the Wi-Fi's MHz, send over 2.4 GHz).
+        pub radar_choice: Cell<Option<(i32, bool)>>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -2427,6 +2430,80 @@ impl Window {
         self.send_quietly_to(info, payload);
     }
 
+    /// Before a send: if the Wi-Fi here is on a radar channel, the phone
+    /// (most likely on the same network) can't get full speed. Asks how to
+    /// send, once per network until Packet restarts, then calls `then`.
+    pub fn before_send(&self, then: impl FnOnce() + 'static, cancelled: impl FnOnce() + 'static) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let radar = tokio_runtime()
+                .spawn(rqs_lib::hdl::wifi_radar_channel())
+                .await
+                .ok()
+                .flatten();
+            let Some(mhz) = radar else {
+                rqs_lib::set_send_over_2g(false);
+                then();
+                return;
+            };
+            if let Some((m, over_2g)) = this.imp().radar_choice.get() {
+                if m == mhz {
+                    rqs_lib::set_send_over_2g(over_2g);
+                    then();
+                    return;
+                }
+            }
+            tracing::info!(mhz, "Wi-Fi on a radar channel, asking how to send");
+
+            let dialog = adw::AlertDialog::builder()
+                .heading(gettext("This Wi-Fi Slows Sending"))
+                .body(gettext(
+                    "Packet doesn't need your Wi-Fi. But your phone is probably on this \
+                    network, which uses a radar channel where phone makers block the \
+                    fast direct link.\n\n\
+                    For full speed, disconnect your phone from it during the transfer \
+                    (turn off auto-connect). Or send over 2.4 GHz: slower, nothing to change.",
+                ))
+                .default_response("full")
+                .close_response("cancel")
+                .build();
+            dialog.add_responses(&[
+                ("cancel", &gettext("Cancel")),
+                ("two_g", &gettext("Send over 2.4 GHz")),
+                ("full", &gettext("Send at Full Speed")),
+            ]);
+            dialog.set_response_appearance("full", adw::ResponseAppearance::Suggested);
+
+            let then = RefCell::new(Some(then));
+            let cancelled = RefCell::new(Some(cancelled));
+            let this2 = this.clone();
+            dialog.connect_response(None, move |_, response| {
+                let over_2g = match response {
+                    "full" => false,
+                    "two_g" => true,
+                    _ => {
+                        if let Some(f) = cancelled.borrow_mut().take() {
+                            f();
+                        }
+                        return;
+                    }
+                };
+                this2.imp().radar_choice.set(Some((mhz, over_2g)));
+                rqs_lib::set_send_over_2g(over_2g);
+                if let Some(f) = then.borrow_mut().take() {
+                    f();
+                }
+            });
+            // From the panel the window may be hidden: then the dialog gets a
+            // window of its own.
+            if this.is_visible() {
+                dialog.present(Some(&this));
+            } else {
+                dialog.present(None::<&gtk::Widget>);
+            }
+        });
+    }
+
     fn send_quietly_to(&self, info: objects::EndpointInfo, payload: rqs_lib::OutboundPayload) {
         let imp = self.imp();
         let id = info.id.clone();
@@ -2444,6 +2521,18 @@ impl Window {
             );
             return;
         }
+        let this = self.clone();
+        let this2 = self.clone();
+        let cancelled_id = id.clone();
+        self.before_send(
+            move || this.send_quietly_now(info, payload),
+            move || this2.set_api_transfer(&cancelled_id, gettext("Cancelled"), 0.0, true),
+        );
+    }
+
+    fn send_quietly_now(&self, info: objects::EndpointInfo, payload: rqs_lib::OutboundPayload) {
+        let imp = self.imp();
+        let id = info.id.clone();
         // The phone changes its Bluetooth address now and then: the send may
         // need the search to find it again.
         self.start_mdns_discovery(None);
