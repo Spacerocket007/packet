@@ -40,6 +40,10 @@ bin="$HOME/.local/bin/cosmic-applet-packet"
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" \
     "$HOME/.local/share/icons/hicolor/scalable/apps"
 install -m755 "$built" "$bin"
+# Leftovers from builds before 1.0 (old app ID): would show a second "Packet"
+# in the applet list.
+rm -f "$HOME/.local/share/applications/io.github.nozwock.Packet.CosmicApplet.desktop" \
+    "$HOME"/.local/share/icons/hicolor/scalable/apps/io.github.nozwock.Packet.CosmicApplet*.svg
 sed "s|^Exec=.*|Exec=$bin|" data/io.github.spacerocket007.Packet.CosmicApplet.desktop \
     > "$HOME/.local/share/applications/io.github.spacerocket007.Packet.CosmicApplet.desktop"
 install -m644 data/io.github.spacerocket007.Packet.CosmicApplet-symbolic.svg \
