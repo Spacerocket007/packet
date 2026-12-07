@@ -214,9 +214,6 @@ mod imp {
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
-        /// The answer to the radar-channel question, until Packet restarts:
-        /// (the Wi-Fi's MHz, send over 2.4 GHz).
-        pub radar_choice: Cell<Option<(i32, bool)>>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -2432,7 +2429,7 @@ impl Window {
 
     /// Before a send: if the Wi-Fi here is on a radar channel, the phone
     /// (most likely on the same network) can't get full speed. Asks how to
-    /// send, once per network until Packet restarts, then calls `then`.
+    /// send, every time, then calls `then`.
     pub fn before_send(&self, then: impl FnOnce() + 'static, cancelled: impl FnOnce() + 'static) {
         let this = self.clone();
         glib::spawn_future_local(async move {
@@ -2446,13 +2443,6 @@ impl Window {
                 then();
                 return;
             };
-            if let Some((m, over_2g)) = this.imp().radar_choice.get() {
-                if m == mhz {
-                    rqs_lib::set_send_over_2g(over_2g);
-                    then();
-                    return;
-                }
-            }
             tracing::info!(mhz, "Wi-Fi on a radar channel, asking how to send");
 
             let dialog = adw::AlertDialog::builder()
@@ -2476,7 +2466,6 @@ impl Window {
 
             let then = RefCell::new(Some(then));
             let cancelled = RefCell::new(Some(cancelled));
-            let this2 = this.clone();
             dialog.connect_response(None, move |_, response| {
                 let over_2g = match response {
                     "full" => false,
@@ -2488,7 +2477,6 @@ impl Window {
                         return;
                     }
                 };
-                this2.imp().radar_choice.set(Some((mhz, over_2g)));
                 rqs_lib::set_send_over_2g(over_2g);
                 if let Some(f) = then.borrow_mut().take() {
                     f();
