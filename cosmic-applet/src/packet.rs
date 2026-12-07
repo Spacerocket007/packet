@@ -4,13 +4,13 @@
 use tokio::sync::OnceCell;
 use zbus::Connection;
 
-/// Where Packet answers: the development build first, then a release build.
+/// Where Packet answers: the release build first, then a development build.
 const TARGETS: [(&str, &str); 2] = [
+    ("io.github.spacerocket007.Packet.Api", "/io/github/spacerocket007/Packet"),
     (
         "io.github.spacerocket007.Packet.Devel.Api",
         "/io/github/spacerocket007/Packet/Devel",
     ),
-    ("io.github.spacerocket007.Packet.Api", "/io/github/spacerocket007/Packet"),
 ];
 const INTERFACE: &str = "io.github.spacerocket007.Packet1";
 
@@ -29,6 +29,10 @@ pub struct Snapshot {
     /// (id, from, what, code, status: waiting | receiving | done | failed,
     /// progress 0..1)
     pub incoming: Vec<Incoming>,
+    /// Direct Wi-Fi needs its one-time setup.
+    pub setup_needed: bool,
+    /// That setup is running (the system asks for the password).
+    pub setup_running: bool,
 }
 
 pub type Incoming = (String, String, String, String, String, f64);
@@ -75,15 +79,24 @@ pub async fn snapshot() -> Snapshot {
         return Snapshot::default();
     };
     match p.call::<_, _, State>("State", &()).await {
-        Ok((device_name, visible, nearby, transfers, incoming)) => Snapshot {
-            running: true,
-            outdated: false,
-            device_name,
-            visible,
-            nearby,
-            transfers,
-            incoming,
-        },
+        Ok((device_name, visible, nearby, transfers, incoming)) => {
+            // Older Packets don't have this: nothing to set up then.
+            let (setup_needed, setup_running) = p
+                .call::<_, _, (bool, bool)>("SetupStatus", &())
+                .await
+                .unwrap_or_default();
+            Snapshot {
+                running: true,
+                outdated: false,
+                device_name,
+                visible,
+                nearby,
+                transfers,
+                incoming,
+                setup_needed,
+                setup_running,
+            }
+        }
         Err(_) => Snapshot {
             outdated: true,
             ..Default::default()
@@ -188,6 +201,10 @@ pub async fn search(on: bool) {
 
 pub async fn set_visible(on: bool) {
     call("SetVisible", &(on,)).await;
+}
+
+pub async fn run_setup() {
+    call("RunSetup", &()).await;
 }
 
 pub async fn respond(id: String, accept: bool) {

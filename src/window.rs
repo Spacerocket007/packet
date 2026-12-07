@@ -208,6 +208,11 @@ mod imp {
         /// Bumped by every dropdown open/close and send: only the latest
         /// delayed stop of the search may run.
         pub search_gen: Cell<u64>,
+        /// Direct Wi-Fi needs its one-time setup (helper missing/outdated).
+        pub setup_needed: Cell<bool>,
+        pub setup_running: Cell<bool>,
+        /// Told the user once this run that transfers fell back to Bluetooth.
+        pub setup_notified: Cell<bool>,
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
@@ -2102,6 +2107,81 @@ impl Window {
         );
     }
 
+    /// Tells the panel applet whether direct Wi-Fi needs its setup.
+    fn publish_setup_status(&self) {
+        let imp = self.imp();
+        let status = (imp.setup_needed.get(), imp.setup_running.get());
+        glib::spawn_future_local(async move {
+            if crate::dbus::get_connection().await.is_none() {
+                return;
+            }
+            let iface_ref = crate::dbus::packet_iface().await;
+            let mut iface = iface_ref.get_mut().await;
+            (iface.setup_needed, iface.setup_running) = status;
+        });
+    }
+
+    /// The one-time direct Wi-Fi setup without the window (from the panel
+    /// or a notification): the system asks for the password, a notification
+    /// tells how it went.
+    fn run_setup_quietly(&self) {
+        let imp = self.imp();
+        if imp.setup_running.replace(true) {
+            return;
+        }
+        self.publish_setup_status();
+        glib::spawn_future_local(clone!(
+            #[weak(rename_to = this)]
+            self,
+            async move {
+                let (title, body) = match crate::hotspot_setup::run().await {
+                    Ok(()) => {
+                        tracing::info!("Hotspot helper installed");
+                        (
+                            gettext("Fast transfers are ready"),
+                            gettext("Files now come over direct Wi-Fi."),
+                        )
+                    }
+                    Err(err) => {
+                        tracing::error!(%err, "Hotspot helper setup failed");
+                        (
+                            gettext("Setup didn’t finish"),
+                            gettext("You can try again from the panel or in Preferences."),
+                        )
+                    }
+                };
+                crate::utils::spawn_notification(
+                    "direct-wifi-setup".into(),
+                    ashpd::desktop::notification::Notification::new(&title).body(body.as_str()),
+                );
+                this.imp().setup_running.set(false);
+                this.update_fast_transfer_setup_row();
+            }
+        ));
+    }
+
+    /// A transfer fell back to Bluetooth: if that's because direct Wi-Fi
+    /// was never set up (or the helper is outdated), say so once.
+    fn notify_setup_needed(&self) {
+        let imp = self.imp();
+        if !imp.setup_needed.get() || imp.setup_notified.replace(true) {
+            return;
+        }
+        crate::utils::spawn_notification(
+            "direct-wifi-setup".into(),
+            ashpd::desktop::notification::Notification::new(&gettext("Transfers are slow"))
+                .body(
+                    gettext("Direct Wi-Fi needs a one-time setup, so files come over Bluetooth.")
+                        .as_str(),
+                )
+                .default_action("setup-direct-wifi")
+                .button(ashpd::desktop::notification::Button::new(
+                    &gettext("Set Up"),
+                    "setup-direct-wifi",
+                )),
+        );
+    }
+
     fn publish_api_transfers(&self) {
         let imp = self.imp();
         let transfers = imp.api_transfers.borrow().clone();
@@ -2136,6 +2216,12 @@ impl Window {
             }
             Some(rqs_lib::TransferLink::DirectWifi { mhz }) => {
                 formatx!(gettext("Direct Wi-Fi, {}"), wifi_band(mhz)).unwrap_or_default()
+            }
+            Some(rqs_lib::TransferLink::Bluetooth | rqs_lib::TransferLink::WifiFailed)
+                if self.imp().setup_needed.get() =>
+            {
+                self.notify_setup_needed();
+                gettext("Direct Wi-Fi needs setup, using Bluetooth (slow)")
             }
             Some(rqs_lib::TransferLink::Bluetooth) => gettext("Over Bluetooth, this is slow"),
             Some(rqs_lib::TransferLink::WifiFailed) => {
@@ -2435,6 +2521,7 @@ impl Window {
         imp.applet_seen.set(true);
         match cmd {
             ApiCommand::ShowWindow => self.present(),
+            ApiCommand::RunSetup => self.run_setup_quietly(),
             ApiCommand::Quit => {
                 imp.should_quit.set(true);
                 self.close();
@@ -2462,6 +2549,10 @@ impl Window {
             ApiCommand::Search(on) => {
                 imp.applet_searching.set(on);
                 imp.search_gen.set(imp.search_gen.get() + 1);
+                if on && !imp.setup_running.get() {
+                    // The helper may have changed (an update): check again.
+                    self.update_fast_transfer_setup_row();
+                }
                 if !service_up {
                     return;
                 }
@@ -3432,6 +3523,8 @@ impl Window {
                 let needed = imp.settings.boolean("offline-transfers")
                     && !crate::hotspot_setup::is_ready().await;
                 imp.fast_transfer_setup_row.set_visible(needed);
+                imp.setup_needed.set(needed);
+                this.publish_setup_status();
                 if !needed {
                     // Nothing to set up: later hidden starts stay hidden.
                     _ = imp
@@ -3988,6 +4081,11 @@ impl Window {
                     loop {
                         let action = action_stream.next().await.context("Stream exhausted")?;
                         tracing::info!(action_name = ?action.name(), id = action.id(), params = ?action.parameter(), "Notification action received");
+
+                        if action.name() == "setup-direct-wifi" {
+                            imp.obj().run_setup_quietly();
+                            continue;
+                        }
 
                         if let Some(cached_transfer) = imp.receive_transfer_cache.lock().await.as_mut() {
                             match action.name() {
