@@ -1991,6 +1991,9 @@ impl Window {
                     Some(rqs_lib::TransferLink::SwitchingToWifi) => {
                         gettext("Connecting to the phone’s Wi-Fi…")
                     }
+                    Some(rqs_lib::TransferLink::WaitingForPhone) => {
+                        gettext("Waiting for the phone to join the direct Wi-Fi…")
+                    }
                     Some(rqs_lib::TransferLink::Bluetooth)
                     | Some(rqs_lib::TransferLink::WifiFailed) => {
                         gettext("Sending over Bluetooth (slow)…")
