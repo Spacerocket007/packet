@@ -10,7 +10,7 @@ use anyhow::{Context, anyhow};
 use crate::config;
 
 const HELPER: &str = "/usr/local/libexec/packet-hotspot";
-const POLICY: &str = "/usr/share/polkit-1/actions/io.github.nozwock.Packet.hotspot.policy";
+const POLICY: &str = "/usr/share/polkit-1/actions/io.github.spacerocket007.Packet.hotspot.policy";
 
 fn in_flatpak() -> bool {
     Path::new("/.flatpak-info").exists()
@@ -61,7 +61,7 @@ pub async fn run() -> anyhow::Result<()> {
                 for name in [
                     "packet-hotspot",
                     "setup-root.sh",
-                    "io.github.nozwock.Packet.hotspot.policy",
+                    "io.github.spacerocket007.Packet.hotspot.policy",
                 ] {
                     std::fs::copy(src.join(name), dir.join(name))
                         .with_context(|| format!("copying {name}"))?;

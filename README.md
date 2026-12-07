@@ -35,13 +35,7 @@ On the COSMIC desktop, Packet lives in the top panel. The applet starts Packet i
 - **Receive:** a dot on the icon means someone wants to send you something. Check the code and accept right in the dropdown.
 - **The window** opens on the very first start for the setup, and after that only with *Open Packet*. Closing it puts Packet back in the panel; quit from the dropdown.
 
-Packet has to be installed (above). Then build and add the applet:
-
-```sh
-cosmic-applet/install.sh
-```
-
-and add it under *Settings → Desktop → Panel → Configure panel applets*. It needs Rust ([rustup.rs](https://rustup.rs)). Packet can read (not change) your home folder, so files from the file manager can be sent.
+The panel icon is a separate download in each release (see [Installation](#installation)). Packet can read (not change) your home folder, so files from the file manager can be sent.
 
 **Why COSMIC only?** A classic tray icon, as GNOME (with an extension), KDE and others offer it, can only show a plain text menu: no device cards, codes or progress. COSMIC lets a program put its own popup in the panel, which is what this applet is. On other desktops Packet is used from its window.
 
@@ -51,21 +45,33 @@ The switch next to *Ready* at the bottom of the window (also in the panel dropdo
 
 ## Installation
 
-This version isn't on Flathub, so you build it from this repository with `flatpak-builder`:
+Download the newest release from the [Releases page][releases]:
+
+1. **Packet:** download `Packet-x86_64.flatpak` and install it:
+
+   ```sh
+   flatpak install --user Packet-x86_64.flatpak
+   ```
+
+   Flathub must be added as a remote (most distributions do this already); the GNOME runtime Packet needs comes from there.
+
+2. **Panel icon (COSMIC only, optional):** download `cosmic-applet-packet-x86_64.tar.gz`, unpack it and run `./install.sh` inside. Then add it under *Settings → Desktop → Panel → Configure panel applets*.
+
+To update, download and install the newer release the same way.
+
+### Building it yourself
 
 ```sh
 git clone https://github.com/Spacerocket007/packet
 cd packet
 flatpak-builder --user --install --install-deps-from=flathub --force-clean \
-    build-flatpak build-aux/io.github.nozwock.Packet.Devel.json
-flatpak run io.github.nozwock.Packet.Devel
+    build-flatpak build-aux/io.github.spacerocket007.Packet.json
+flatpak run io.github.spacerocket007.Packet
 ```
 
-`flatpak-builder` comes from your distribution (`flatpak-builder` on Debian/Ubuntu, Fedora and Arch), and Flathub must be added as a remote. The first build takes a while because it downloads the GNOME SDK.
+`flatpak-builder` comes from your distribution (`flatpak-builder` on Debian/Ubuntu, Fedora and Arch). The first build takes a while because it downloads the GNOME SDK. `build-aux/io.github.spacerocket007.Packet.Devel.json` builds the development version instead, which can be installed next to the release one; for quick rebuilds while working on the code, `build-aux/dev.sh build` and `build-aux/dev.sh run` rebuild only what changed and run the result without installing it.
 
-To update later, run `git pull` and the same `flatpak-builder` command again.
-
-For development, `build-aux/dev.sh build` and `build-aux/dev.sh run` rebuild only what changed (seconds instead of minutes) and run the result without installing it.
+The panel icon builds from the source with `cosmic-applet/install.sh` (needs Rust, [rustup.rs](https://rustup.rs)).
 
 ## Requirements
 
@@ -76,3 +82,4 @@ For development, `build-aux/dev.sh build` and `build-aux/dev.sh run` rebuild onl
 Without that setup, receiving still works over a shared Wi-Fi network, like the original, or over Bluetooth alone (slow). Turning off *Direct Connection* in Preferences limits Packet to devices on your Wi-Fi network.
 
 [upstream]: https://github.com/nozwock/packet
+[releases]: https://github.com/Spacerocket007/packet/releases

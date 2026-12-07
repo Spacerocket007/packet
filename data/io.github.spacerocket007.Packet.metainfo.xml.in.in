@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@app-id@</id>
+  <metadata_license>CC0</metadata_license>
+  <project_license>GPL-3.0+</project_license>
+  <name>Packet</name>
+  <summary>Share files easily</summary>
+  <description>
+    <!-- Translators: The metainfo strings are for Flathub and aren't a priority -->
+    <p>Send and receive files wirelessly with Android phones using Quick Share, without pairing and without a shared Wi-Fi network.</p>
+    <p>Packet finds phones nearby over Bluetooth, then moves the files over a direct Wi-Fi link between the two devices. A code on both screens and an Accept step make sure nothing arrives without you seeing it first.</p>
+    <p>Packet needs Bluetooth and a Wi-Fi card that can create a hotspot. Setting up the direct Wi-Fi link asks once for administrator rights.</p>
+  </description>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Spacerocket007/packet/main/docs/screenshot.png</image>
+      <!-- Translators: These are captions for the screenshots on Flathub -->
+      <caption>A phone nearby, ready to send to</caption>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://github.com/Spacerocket007/packet</url>
+  <url type="bugtracker">https://github.com/Spacerocket007/packet/issues</url>
+  <url type="vcs-browser">https://github.com/Spacerocket007/packet</url>
+
+  <content_rating type="oars-1.1" />
+
+  <releases type="external" url="https://github.com/Spacerocket007/packet/raw/refs/heads/main/data/io.github.spacerocket007.Packet.releases.xml.in.in" />
+
+  <developer id="io.github">
+    <name translate="no">Martin B</name>
+  </developer>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#c3f1c0</color>
+    <color type="primary" scheme_preference="dark">#2f8a60</color>
+  </branding>
+
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </recommends>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+
+  <translation type="gettext">@gettext-package@</translation>
+  <launchable type="desktop-id">@app-id@.desktop</launchable>
+</component>

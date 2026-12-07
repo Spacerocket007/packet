@@ -1,5 +1,7 @@
 name: Release
 
+# Push a tag like 1.0.0 (matching the newest entry in the releases file) to
+# build Packet and the COSMIC panel applet and attach them to a GitHub release.
 on:
   workflow_dispatch:
   push:
@@ -12,7 +14,7 @@ permissions:
 jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    name: Release
+    name: Release notes
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,29 +23,91 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxml2-utils pandoc
       - name: Extract release notes
         run: |
-          changelog_version=$(xmllint --xpath 'string(//release[1]/@version)' data/io.github.nozwock.Packet.releases.xml.in.in)
+          file=data/io.github.spacerocket007.Packet.releases.xml.in.in
+          changelog_version=$(xmllint --xpath 'string(//release[1]/@version)' "$file")
           echo "Changelog version: $changelog_version"
           echo "Git tag: ${{ github.ref_name }}"
-          if [ "$changelog_version" = "${{ github.ref_name }}" ]; then
-            {
-              echo 'RELEASE_NOTES<<EOF'
-              xmllint --xpath '//release[1]/description' data/io.github.nozwock.Packet.releases.xml.in.in \
+          {
+            echo 'RELEASE_NOTES<<EOF'
+            if [ "$changelog_version" = "${{ github.ref_name }}" ]; then
+              xmllint --xpath '//release[1]/description' "$file" \
                 | xmllint --format - \
                 | pandoc -f html -t markdown --wrap=none
-              echo EOF
-            } >> "$GITHUB_ENV"
-          else
-            echo "RELEASE_NOTES=" >> "$GITHUB_ENV"
-          fi
+            fi
+            cat <<'NOTES'
+
+          ## Install
+
+          **Packet** (any Linux desktop with Flatpak): download `Packet-x86_64.flatpak` below, then run
+
+          ```sh
+          flatpak install --user Packet-x86_64.flatpak
+          ```
+
+          **Panel icon** (COSMIC only, optional): download `cosmic-applet-packet-x86_64.tar.gz`, unpack it and run `./install.sh` inside. Then add it in Settings → Desktop → Panel → Configure panel applets.
+
+          See the README for what your computer needs (Bluetooth, a Wi-Fi card that can create a hotspot).
+          NOTES
+            echo EOF
+          } >> "$GITHUB_ENV"
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           body: ${{ env.RELEASE_NOTES }}
           prerelease: ${{ contains(github.ref, 'beta') }}
 
+  flatpak:
+    if: startsWith(github.ref, 'refs/tags/')
+    name: Flatpak bundle
+    needs: [release]
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v6
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Packet-x86_64.flatpak
+          manifest-path: build-aux/io.github.spacerocket007.Packet.json
+          cache-key: flatpak-builder-release-${{ github.sha }}
+          arch: x86_64
+      - name: Attach to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Packet-x86_64.flatpak
+
+  cosmic-applet:
+    if: startsWith(github.ref, 'refs/tags/')
+    name: COSMIC panel applet
+    needs: [release]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev \
+            libexpat1-dev libfontconfig-dev libfreetype-dev
+      - name: Build
+        working-directory: cosmic-applet
+        run: cargo build --release
+      - name: Package
+        run: |
+          dir=cosmic-applet-packet
+          mkdir -p "$dir"
+          cp cosmic-applet/target/release/cosmic-applet-packet "$dir/"
+          cp -r cosmic-applet/data cosmic-applet/install.sh "$dir/"
+          tar -czf cosmic-applet-packet-x86_64.tar.gz "$dir"
+      - name: Attach to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: cosmic-applet-packet-x86_64.tar.gz
+
   vendored-release:
     if: startsWith(github.ref, 'refs/tags/')
-    name: Vendored Release
+    name: Vendored sources
     needs: [release]
     runs-on: ubuntu-latest
     steps:
@@ -63,7 +127,7 @@ jobs:
       - name: Generate checksum
         run: sha256sum packet-${{ github.ref_name }}.tar.xz > packet-${{ github.ref_name }}.tar.xz.sha256sum
       - name: Upload release assets
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: |
             packet-${{ github.ref_name }}.tar.xz

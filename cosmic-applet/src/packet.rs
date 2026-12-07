@@ -7,12 +7,12 @@ use zbus::Connection;
 /// Where Packet answers: the development build first, then a release build.
 const TARGETS: [(&str, &str); 2] = [
     (
-        "io.github.nozwock.Packet.Devel.Api",
-        "/io/github/nozwock/Packet/Devel",
+        "io.github.spacerocket007.Packet.Devel.Api",
+        "/io/github/spacerocket007/Packet/Devel",
     ),
-    ("io.github.nozwock.Packet.Api", "/io/github/nozwock/Packet"),
+    ("io.github.spacerocket007.Packet.Api", "/io/github/spacerocket007/Packet"),
 ];
-const INTERFACE: &str = "io.github.nozwock.Packet1";
+const INTERFACE: &str = "io.github.spacerocket007.Packet1";
 
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
@@ -124,7 +124,7 @@ pub async fn show_window() {
     }
     // Not running (or too old to answer): start the installed app, which
     // also brings an already running one to the front.
-    for app in ["io.github.nozwock.Packet.Devel", "io.github.nozwock.Packet"] {
+    for app in ["io.github.spacerocket007.Packet", "io.github.spacerocket007.Packet.Devel"] {
         if !installed(app).await {
             continue;
         }
@@ -161,7 +161,7 @@ pub async fn ensure_running() {
     if running_target().await.is_some() {
         return;
     }
-    for app in ["io.github.nozwock.Packet.Devel", "io.github.nozwock.Packet"] {
+    for app in ["io.github.spacerocket007.Packet", "io.github.spacerocket007.Packet.Devel"] {
         if !installed(app).await {
             continue;
         }

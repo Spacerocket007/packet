@@ -57,7 +57,7 @@ mod imp {
     use super::*;
 
     #[derive(gtk::CompositeTemplate, better_default::Default)]
-    #[template(resource = "/io/github/nozwock/Packet/ui/window.ui")]
+    #[template(resource = "/io/github/spacerocket007/Packet/ui/window.ui")]
     pub struct Window {
         #[default(gio::Settings::new(APP_ID))]
         pub settings: gio::Settings,

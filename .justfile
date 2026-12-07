@@ -47,7 +47,7 @@ potfiles:
 
     cat <<EOF >> {{ potfiles_path }}
     data/resources/plugins/packet_nautilus.py.in
-    data/io.github.nozwock.Packet.desktop.in.in
-    data/io.github.nozwock.Packet.gschema.xml.in
-    data/io.github.nozwock.Packet.metainfo.xml.in.in
+    data/io.github.spacerocket007.Packet.desktop.in.in
+    data/io.github.spacerocket007.Packet.gschema.xml.in
+    data/io.github.spacerocket007.Packet.metainfo.xml.in.in
     EOF

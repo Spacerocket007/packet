@@ -27,7 +27,7 @@ body:
         **For Flatpak:**
 
         ```
-        flatpak run io.github.nozwock.Packet | tee packet.log
+        flatpak run io.github.spacerocket007.Packet | tee packet.log
         ```
 
         **For Non-Flatpak:**

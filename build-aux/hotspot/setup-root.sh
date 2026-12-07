@@ -16,6 +16,6 @@ command -v dnsmasq >/dev/null 2>&1 || pkg_install dnsmasq-base dnsmasq
 command -v iw >/dev/null 2>&1 || pkg_install iw iw
 
 install -D -m 755 -o root -g root "$src/packet-hotspot" /usr/local/libexec/packet-hotspot
-install -D -m 644 -o root -g root "$src/io.github.nozwock.Packet.hotspot.policy" \
-    /usr/share/polkit-1/actions/io.github.nozwock.Packet.hotspot.policy
+install -D -m 644 -o root -g root "$src/io.github.spacerocket007.Packet.hotspot.policy" \
+    /usr/share/polkit-1/actions/io.github.spacerocket007.Packet.hotspot.policy
 echo "Packet can now start its hotspot for fast transfers."

@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <releases>
+  <release version="1.0.0" date="2026-12-07">
+    <description translatable="no">
+      <p>First release of this fork of Packet.</p>
+      <ul>
+        <li>Works without pairing and without a shared Wi-Fi network: phones are found over Bluetooth, files move over a direct Wi-Fi link.</li>
+        <li>New look: drop zone, nearby devices on the main page, and every step of a transfer shown as it happens.</li>
+        <li>On COSMIC: a panel icon to send, receive and accept from the panel, with Packet staying in the background.</li>
+        <li>Open With → Packet sends files to the phone nearby.</li>
+        <li>Sends retry by themselves when the phone drops the connection, and can always be canceled.</li>
+        <li>Hidden really hides this computer from phones nearby.</li>
+      </ul>
+    </description>
+  </release>
   <release version="0.7.3" date="2026-10-2">
     <description translatable="no">
       <p>Changes</p>

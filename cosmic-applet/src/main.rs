@@ -14,10 +14,10 @@ use cosmic::{Application, Element};
 
 use packet::Snapshot;
 
-const APP_ID: &str = "io.github.nozwock.Packet.CosmicApplet";
-const ICON: &str = "io.github.nozwock.Packet.CosmicApplet-symbolic";
+const APP_ID: &str = "io.github.spacerocket007.Packet.CosmicApplet";
+const ICON: &str = "io.github.spacerocket007.Packet.CosmicApplet-symbolic";
 /// The same icon with a dot: someone wants to send something.
-const ICON_ATTENTION: &str = "io.github.nozwock.Packet.CosmicApplet-attention-symbolic";
+const ICON_ATTENTION: &str = "io.github.spacerocket007.Packet.CosmicApplet-attention-symbolic";
 
 fn main() -> cosmic::iced::Result {
     cosmic::applet::run::<PacketApplet>(())

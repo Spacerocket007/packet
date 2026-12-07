@@ -2,7 +2,7 @@
 # packet-hotspot: a Wi-Fi hotspot for Packet's fast transfers, on a second
 # virtual interface (pkt0) so the normal Wi-Fi connection stays up.
 #
-# Run as root through pkexec (see io.github.nozwock.Packet.hotspot.policy):
+# Run as root through pkexec (see io.github.spacerocket007.Packet.hotspot.policy):
 #   packet-hotspot start SSID PASSWORD [fast|keep]
 #       prints "iface=pkt0 freq=MHz gateway=IP"
 #   packet-hotspot stop

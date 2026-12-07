@@ -46,7 +46,7 @@ pub struct Packet {
     pub command_rx: Arc<Mutex<Receiver<ApiCommand>>>,
 }
 
-#[zbus::interface(name = "io.github.nozwock.Packet1")]
+#[zbus::interface(name = "io.github.spacerocket007.Packet1")]
 impl Packet {
     #[zbus(property)]
     pub async fn device_name(&self) -> &str {

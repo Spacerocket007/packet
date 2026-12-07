@@ -1,6 +1,6 @@
 [package]
 name = "packet"
-authors = ["nozwock"]
+authors = ["Martin B", "nozwock"]
 edition = "2024"
 
 [profile.release]
