@@ -214,6 +214,12 @@ mod imp {
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
+        /// Sends waiting to be tried again: the phone dropped the Bluetooth
+        /// connection while setting up (it changes its Bluetooth address now
+        /// and then, which cuts the connection). Tried once the phone shows
+        /// up again: (the send, when it dropped).
+        pub retry_wait:
+            RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, std::time::Instant)>>,
         /// The radar-channel question was asked for the current send.
         pub radar_asked: Cell<bool>,
         /// Sends on 5 GHz direct Wi-Fi, for the slow-send hint: when the
@@ -2026,11 +2032,10 @@ impl Window {
                     send.clone()
                 });
             if let Some(send) = retry {
-                tracing::info!(id, "Couldn't reach the phone, trying once more");
-                imp.api_connecting.borrow_mut().insert(id.to_string());
+                tracing::info!(id, "The phone dropped the connection, trying again once it's back");
                 imp.api_unsent.borrow_mut().insert(id.to_string());
                 self.set_api_transfer(id, gettext("The phone dropped the connection, trying again…"), 0.0, false);
-                self.queue_send(send);
+                self.retry_when_back(id, send);
                 return;
             }
             imp.api_unsent.borrow_mut().remove(id);
@@ -2045,6 +2050,42 @@ impl Window {
             0.0
         };
         self.set_api_transfer(id, text, progress, finished);
+    }
+
+    /// Retrying right away fails: the phone is still busy with the dropped
+    /// connection, and usually shows up under a new Bluetooth address a few
+    /// seconds later. So: retry once it's seen again, not before 8 seconds
+    /// after the drop, and after 20 seconds at the latest.
+    fn retry_when_back(&self, id: &str, send: rqs_lib::SendInfo) {
+        let imp = self.imp();
+        imp.retry_wait
+            .borrow_mut()
+            .insert(id.to_string(), (send, std::time::Instant::now()));
+        self.start_mdns_discovery(None);
+        self.stop_search_later();
+        let (this, id) = (self.clone(), id.to_string());
+        glib::timeout_add_seconds_local_once(20, move || this.retry_now(&id));
+    }
+
+    /// The phone answered the search again: retry a waiting send.
+    fn phone_seen_again(&self, id: &str) {
+        let Some(dropped) = self.imp().retry_wait.borrow().get(id).map(|(_, t)| *t) else {
+            return;
+        };
+        let wait = std::time::Duration::from_secs(8).saturating_sub(dropped.elapsed());
+        let (this, id) = (self.clone(), id.to_string());
+        glib::timeout_add_local_once(wait, move || this.retry_now(&id));
+    }
+
+    fn retry_now(&self, id: &str) {
+        let imp = self.imp();
+        let Some((send, _)) = imp.retry_wait.borrow_mut().remove(id) else {
+            return;
+        };
+        tracing::info!(id, "Trying the send again");
+        imp.api_connecting.borrow_mut().insert(id.to_string());
+        self.start_connecting_timer();
+        self.queue_send(send);
     }
 
     fn set_api_transfer(&self, id: &str, text: String, progress: f64, finished: bool) {
@@ -2702,6 +2743,13 @@ impl Window {
                 }
             }
             ApiCommand::Cancel(id) => {
+                // Waiting to try again: nothing runs yet, just don't retry.
+                if imp.retry_wait.borrow_mut().remove(&id).is_some() {
+                    imp.api_unsent.borrow_mut().remove(&id);
+                    imp.quiet_sends.borrow_mut().remove(&id);
+                    self.set_api_transfer(&id, gettext("Canceled"), 0.0, true);
+                    return;
+                }
                 let mut guard = imp.rqs.blocking_lock();
                 if let Some(rqs) = guard.as_mut() {
                     _ = rqs
@@ -4561,6 +4609,9 @@ impl Window {
                             let endpoint_info = rx.recv().await.unwrap();
                             imp.obj()
                                 .update_nearby(objects::EndpointInfo(endpoint_info.clone()));
+                            if endpoint_info.present != Some(false) {
+                                imp.obj().phone_seen_again(&endpoint_info.id);
+                            }
 
                             let mut send_transfers_id_cache_guard =
                                 imp.send_transfers_id_cache.lock().await;
