@@ -807,9 +807,8 @@ impl Window {
 
                             // Written directly instead of through the
                             // Background portal, which COSMIC doesn't answer.
-                            let result = set_autostart(is_auto_start).inspect_err(|err| {
-                                tracing::warn!("Setting auto-start: {err:#}")
-                            });
+                            let result = set_autostart(is_auto_start)
+                                .inspect_err(|err| tracing::warn!("Setting auto-start: {err:#}"));
 
                             if is_auto_start && result.is_err() {
                                 let _g = SignalBlockGuard::new(
@@ -1508,7 +1507,11 @@ impl Window {
         imp.is_recipients_dialog_opened.set(true);
 
         if let Some(id) = target {
-            let item = imp.send_transfers_id_cache.blocking_lock().get(&id).cloned();
+            let item = imp
+                .send_transfers_id_cache
+                .blocking_lock()
+                .get(&id)
+                .cloned();
             if let Some(item) = item {
                 widgets::send_to(self, &item);
             }
@@ -1767,8 +1770,7 @@ impl Window {
                 let imp = this.imp();
                 if let Ok(file_list) = value.get::<gdk::FileList>() {
                     imp.manage_files_model.remove_all();
-                    if this.handle_added_files_to_send(&imp.manage_files_model, file_list.files())
-                    {
+                    if this.handle_added_files_to_send(&imp.manage_files_model, file_list.files()) {
                         this.rebuild_quick_send_list();
                     }
                 }
@@ -2032,9 +2034,17 @@ impl Window {
                     send.clone()
                 });
             if let Some(send) = retry {
-                tracing::info!(id, "The phone dropped the connection, trying again once it's back");
+                tracing::info!(
+                    id,
+                    "The phone dropped the connection, trying again once it's back"
+                );
                 imp.api_unsent.borrow_mut().insert(id.to_string());
-                self.set_api_transfer(id, gettext("The phone dropped the connection, trying again…"), 0.0, false);
+                self.set_api_transfer(
+                    id,
+                    gettext("The phone dropped the connection, trying again…"),
+                    0.0,
+                    false,
+                );
                 self.retry_when_back(id, send);
                 return;
             }
@@ -2322,11 +2332,10 @@ impl Window {
                     self,
                     move || {
                         let imp = this.imp();
-                        let same = imp
-                            .api_incoming
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|it| it.0 == id && (it.4 == "done" || it.4 == "failed"));
+                        let same =
+                            imp.api_incoming.borrow().as_ref().is_some_and(|it| {
+                                it.0 == id && (it.4 == "done" || it.4 == "failed")
+                            });
 
                         if same {
                             imp.api_incoming.replace(None);
@@ -2360,7 +2369,9 @@ impl Window {
                 _ => None,
             }
         };
-        if on_cosmic() && let Some(id) = only_device {
+        if on_cosmic()
+            && let Some(id) = only_device
+        {
             self.send_quietly(&id, rqs_lib::OutboundPayload::Files(paths));
             return;
         }
@@ -2376,7 +2387,13 @@ impl Window {
     fn pick_and_send_quietly(&self, id: String) {
         // The device as it was when clicked: picking files can take a while,
         // and the list may change meanwhile.
-        let info = self.imp().nearby.borrow().iter().find(|it| it.id == id).cloned();
+        let info = self
+            .imp()
+            .nearby
+            .borrow()
+            .iter()
+            .find(|it| it.id == id)
+            .cloned();
         gtk::FileDialog::new().open_multiple(
             None::<&gtk::Window>,
             None::<&gio::Cancellable>,
@@ -2397,7 +2414,13 @@ impl Window {
                         return;
                     }
                     let payload = rqs_lib::OutboundPayload::Files(paths);
-                    let now = this.imp().nearby.borrow().iter().find(|it| it.id == id).cloned();
+                    let now = this
+                        .imp()
+                        .nearby
+                        .borrow()
+                        .iter()
+                        .find(|it| it.id == id)
+                        .cloned();
                     match now.or(info.clone()) {
                         Some(info) => this.send_quietly_to(info, payload),
                         None => this.send_quietly(&id, payload),
@@ -2863,10 +2886,8 @@ impl Window {
         if on_cosmic() && imp.settings.boolean("auto-start") {
             // The applet does it now: drop the old login entry.
             _ = set_autostart(false);
-            let _g = SignalBlockGuard::new(
-                &*imp.auto_start_switch,
-                &imp.auto_start_switch_handler_id,
-            );
+            let _g =
+                SignalBlockGuard::new(&*imp.auto_start_switch, &imp.auto_start_switch_handler_id);
             _ = imp.settings.set_boolean("auto-start", false);
         }
         imp.hide_to_panel_button.connect_clicked(clone!(
@@ -3587,21 +3608,20 @@ impl Window {
                 #[weak(rename_to = rqs)]
                 imp.rqs,
                 async move {
-                    let Some(tx) = mdns_discovery_broadcast_tx.lock().await.as_ref().cloned() else {
+                    let Some(tx) = mdns_discovery_broadcast_tx.lock().await.as_ref().cloned()
+                    else {
                         return;
                     };
                     let mut guard = rqs.lock().await;
                     let Some(rqs) = guard.as_mut() else {
                         return;
                     };
-                    _ = rqs
-                        .discovery(tx)
-                        .inspect_err(|err| {
-                            tracing::error!(
-                                err = format!("{err:#}"),
-                                "Failed to start mDNS discovery task"
-                            )
-                        });
+                    _ = rqs.discovery(tx).inspect_err(|err| {
+                        tracing::error!(
+                            err = format!("{err:#}"),
+                            "Failed to start mDNS discovery task"
+                        )
+                    });
                 }
             ));
 
@@ -3993,13 +4013,7 @@ impl Window {
                 async move {
                     let mut command_rx = {
                         let iface_ref = dbus::packet_iface().await;
-                        iface_ref
-                            .get()
-                            .await
-                            .command_rx
-                            .clone()
-                            .lock_owned()
-                            .await
+                        iface_ref.get().await.command_rx.clone().lock_owned().await
                     };
                     while let Some(cmd) = command_rx.recv().await {
                         tracing::info!(?cmd, "Panel applet request");

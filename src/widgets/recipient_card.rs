@@ -541,11 +541,9 @@ pub fn create_recipient_card(
                             }
                         }
 
-                        let eta_text = formatx!(
-                            gettext("About {} left"),
-                            eta_estimator.borrow().eta_fmt()
-                        )
-                        .unwrap_or_else(|_| "badly formatted locale string".into());
+                        let eta_text =
+                            formatx!(gettext("About {} left"), eta_estimator.borrow().eta_fmt())
+                                .unwrap_or_else(|_| "badly formatted locale string".into());
                         let eta_known = !setting_up && eta_estimator.borrow().eta_known();
                         eta_label.set_visible(true);
                         eta_label.set_label(&send_status_text(link, eta_known, &eta_text));
@@ -644,7 +642,11 @@ pub fn create_recipient_card(
 /// What a device card says under its progress bar while sending: what the
 /// connection is doing while there is nothing to time yet, then the time
 /// left and how the file is going out.
-fn send_status_text(link: Option<rqs_lib::TransferLink>, eta_known: bool, eta_text: &str) -> String {
+fn send_status_text(
+    link: Option<rqs_lib::TransferLink>,
+    eta_known: bool,
+    eta_text: &str,
+) -> String {
     use rqs_lib::TransferLink;
 
     let band = |mhz: i32| {

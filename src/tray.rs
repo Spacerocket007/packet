@@ -60,9 +60,7 @@ impl ksni::Tray for Tray {
                             StandardItem {
                                 label: gettext("Send Files…"),
                                 activate: Box::new(move |this: &mut Self| {
-                                    _ = this
-                                        .tx
-                                        .try_send(TrayMessage::SendFiles(files_id.clone()));
+                                    _ = this.tx.try_send(TrayMessage::SendFiles(files_id.clone()));
                                 }),
                                 ..Default::default()
                             }
