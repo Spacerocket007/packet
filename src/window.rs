@@ -2445,6 +2445,7 @@ impl Window {
                 .ok()
                 .flatten();
             this.imp().radar_asked.set(radar.is_some());
+            PHONE_LEAVING_WIFI.store(false, std::sync::atomic::Ordering::Relaxed);
             let Some(mhz) = radar else {
                 rqs_lib::set_send_over_2g(false);
                 then();
@@ -2475,7 +2476,10 @@ impl Window {
             let cancelled = RefCell::new(Some(cancelled));
             dialog.connect_response(None, move |_, response| {
                 let over_2g = match response {
-                    "full" => false,
+                    "full" => {
+                        PHONE_LEAVING_WIFI.store(true, std::sync::atomic::Ordering::Relaxed);
+                        false
+                    }
                     "two_g" => true,
                     _ => {
                         if let Some(f) = cancelled.borrow_mut().take() {
@@ -4711,12 +4715,24 @@ fn on_cosmic() -> bool {
 }
 
 /// What a send that is still reaching the phone is doing, in words.
+/// The user picked full speed at the radar-channel question: they're
+/// taking the phone off its Wi-Fi, and the phone then shows up under a new
+/// Bluetooth address, which takes a while to find.
+static PHONE_LEAVING_WIFI: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub fn connecting_text() -> String {
     let Some((elapsed, need_address)) = rqs_lib::hdl::ble_gatt::connect_status() else {
         return gettext("Reaching the phone…");
     };
     let secs = elapsed.as_secs();
-    if need_address {
+    if need_address && PHONE_LEAVING_WIFI.load(std::sync::atomic::Ordering::Relaxed) {
+        formatx!(
+            gettext("Phone is leaving its Wi-Fi, finding it again · can take 20 s · {} s"),
+            secs
+        )
+        .unwrap_or_default()
+    } else if need_address {
         formatx!(
             gettext("Phone changed its Bluetooth address, finding it again · {} s"),
             secs
