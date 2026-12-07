@@ -10,6 +10,9 @@ use anyhow::{Context, anyhow};
 use crate::config;
 
 const HELPER: &str = "/usr/local/libexec/packet-hotspot";
+/// Bumped with every change to build-aux/hotspot/packet-hotspot, so an older
+/// installed helper counts as not set up and the setup is offered again.
+const HELPER_VERSION: u32 = 2;
 const POLICY: &str = "/usr/share/polkit-1/actions/io.github.spacerocket007.Packet.hotspot.policy";
 
 fn in_flatpak() -> bool {
@@ -33,7 +36,7 @@ pub async fn is_ready() -> bool {
     crate::tokio_runtime()
         .spawn_blocking(|| {
             let script = format!(
-                "test -x {HELPER} && test -f {POLICY} && command -v hostapd && command -v dnsmasq"
+                "test -x {HELPER} && grep -q 'helper-version: {HELPER_VERSION}' {HELPER} && test -f {POLICY} && command -v hostapd && command -v dnsmasq"
             );
             host_command(&["sh", "-c", &script])
                 .output()
