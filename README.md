@@ -47,7 +47,7 @@ and add it under *Settings → Desktop → Panel → Configure panel applets*. I
 
 ### Visible or hidden
 
-The switch next to *Ready* at the bottom of the window (also in the panel dropdown and in Preferences) decides whether devices nearby can find this computer. Hidden, Packet stops advertising itself over Bluetooth and turns down connections; you can still send to others.
+The switch next to *Ready* at the bottom of the window (also in the panel dropdown and in Preferences) decides whether devices nearby can find this computer. Hidden, Packet stops advertising itself over Bluetooth and turns down connections. Phones nearby may then not show up in Packet either, so switch back to visible to send.
 
 ## Installation
 
