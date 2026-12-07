@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <releases>
+  <release version="1.0.3" date="2026-12-07">
+    <description translatable="no">
+      <ul>
+        <li>Sending right after receiving: when the phone sends to the laptop, it sets up a short Bluetooth pairing. Packet now removes it afterwards, so the laptop finds the phone again for the next send.</li>
+        <li>Fixed a rare failure (about 1 in 128 connections) while setting up the encrypted connection with the phone.</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.0.2" date="2026-12-07">
     <description translatable="no">
       <ul>
