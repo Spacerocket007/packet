@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <releases>
+  <release version="1.0.1" date="2026-12-07">
+    <description translatable="no">
+      <ul>
+        <li>After "Send at Full Speed" on a radar-channel Wi-Fi, Packet explains the wait while the phone reconnects (up to 30 seconds) instead of only counting.</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.0.0" date="2026-12-07">
     <description translatable="no">
       <p>First release of this fork of Packet.</p>
