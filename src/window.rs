@@ -459,6 +459,9 @@ impl Window {
     fn setup_gactions(&self) {
         let preferences_dialog = gio::ActionEntry::builder("preferences")
             .activate(move |win: &Self, _, _| {
+                // The helper may have changed since the start (updated,
+                // removed): check again so the Set Up row is right.
+                win.update_fast_transfer_setup_row();
                 win.imp()
                     .preferences_dialog
                     .present(win.root().and_downcast_ref::<adw::ApplicationWindow>());

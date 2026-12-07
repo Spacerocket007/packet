@@ -1,5 +1,5 @@
 #!/bin/bash
-# helper-version: 2
+# helper-version: 3
 # packet-hotspot: a Wi-Fi hotspot for Packet's fast transfers, on a second
 # virtual interface (pkt0) so the normal Wi-Fi connection stays up.
 #
@@ -9,10 +9,11 @@
 #   packet-hotspot stop
 #
 # Most Wi-Fi cards (e.g. Intel AX2xx) can run a hotspot next to a normal
-# connection only on the same channel. Without a connection, or on a 5 GHz
-# one, the hotspot uses 5 GHz. On a 2.4 GHz connection:
-#   fast (default): pauses the connection until "stop", hotspot on 5 GHz
-#   keep:           keeps the connection, hotspot on its 2.4 GHz channel
+# connection only on the same channel. Without a connection the hotspot
+# uses a free 5 GHz channel. With one:
+#   fast (default): pauses the connection until "stop", hotspot on a free
+#                   5 GHz channel
+#   keep:           keeps the connection, hotspot on its channel
 set -u
 IF=pkt0
 RUN=/run/packet-hotspot
@@ -137,18 +138,15 @@ start)
     }
     if [ -z "$f" ]; then
         try_list 5745 5180 2437
-    elif [ "$f" -lt 5000 ] && [ "$pref" = fast ]; then
+    elif [ "$pref" = fast ]; then
+        # Fastest: pause the connection and use a free 5 GHz channel, so
+        # the transfer doesn't share airtime with the network (or depend on
+        # its channel: radar channels like 5660 don't allow a hotspot).
         pause_connection
         try_list 5745 5180 "$f"
     else
-        # Same channel as the connection first (it keeps running). Some
-        # 5 GHz channels don't allow a hotspot (radar channels like 5660):
-        # then pause the connection and use a channel that does.
+        # keep: stay connected, so share the network's channel.
         try_list "$f"
-        if [ -z "$ok" ] && [ "$pref" = fast ]; then
-            pause_connection
-            try_list 5745 5180
-        fi
     fi
     [ -n "$ok" ] || { echo "hostapd did not start; last log:" >&2; tail -8 "$RUN/hostapd-failed.log" >&2 2>/dev/null; stop; exit 1; }
 

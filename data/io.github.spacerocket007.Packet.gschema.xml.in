@@ -58,7 +58,7 @@
     </key>
     <key name="keep-wifi-during-transfers" type="b">
       <default>false</default>
-      <summary>Keep a 2.4 GHz Wi-Fi connection during transfers instead of pausing it for 5 GHz</summary>
+      <summary>Keep the Wi-Fi connection during transfers instead of pausing it for a free 5 GHz channel</summary>
     </key>
   </schema>
 </schemalist>
