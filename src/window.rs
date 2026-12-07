@@ -4728,7 +4728,7 @@ pub fn connecting_text() -> String {
     let secs = elapsed.as_secs();
     if need_address && PHONE_LEAVING_WIFI.load(std::sync::atomic::Ordering::Relaxed) {
         formatx!(
-            gettext("Phone is leaving its Wi-Fi, finding it again · can take 20 s · {} s"),
+            gettext("Phone is reconnecting on a different channel · can take up to 30 s · {} s"),
             secs
         )
         .unwrap_or_default()
