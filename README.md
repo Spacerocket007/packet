@@ -64,12 +64,12 @@ To update, download and install the newer release the same way.
 ```sh
 git clone https://github.com/Spacerocket007/packet
 cd packet
-flatpak-builder --user --install --install-deps-from=flathub --force-clean \
+flatpak-builder --user --install --install-deps-from=flathub --force-clean --delete-build-dirs \
     build-flatpak build-aux/io.github.spacerocket007.Packet.json
 flatpak run io.github.spacerocket007.Packet
 ```
 
-`flatpak-builder` comes from your distribution (`flatpak-builder` on Debian/Ubuntu, Fedora and Arch). The first build takes a while because it downloads the GNOME SDK. `build-aux/io.github.spacerocket007.Packet.Devel.json` builds the development version instead, which can be installed next to the release one; for quick rebuilds while working on the code, `build-aux/dev.sh build` and `build-aux/dev.sh run` rebuild only what changed and run the result without installing it.
+`flatpak-builder` comes from your distribution (`flatpak-builder` on Debian/Ubuntu, Fedora and Arch). The first build takes a while because it downloads the GNOME SDK. `--delete-build-dirs` removes each build's working folder afterwards; without it, every build keeps tens of gigabytes in `.flatpak-builder`. `build-aux/io.github.spacerocket007.Packet.Devel.json` builds the development version instead, which can be installed next to the release one; for quick rebuilds while working on the code, `build-aux/dev.sh build` and `build-aux/dev.sh run` rebuild only what changed and run the result without installing it.
 
 The panel icon builds from the source with `cosmic-applet/install.sh` (needs Rust, [rustup.rs](https://rustup.rs)).
 
