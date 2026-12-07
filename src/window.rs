@@ -214,6 +214,12 @@ mod imp {
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
+        /// The radar-channel question was asked for the current send.
+        pub radar_asked: Cell<bool>,
+        /// Sends on 5 GHz direct Wi-Fi, for the slow-send hint: when the
+        /// link came up, bytes sent by then, already checked.
+        pub speed_watch:
+            RefCell<std::collections::HashMap<String, (std::time::Instant, u64, bool)>>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -2438,6 +2444,7 @@ impl Window {
                 .await
                 .ok()
                 .flatten();
+            this.imp().radar_asked.set(radar.is_some());
             let Some(mhz) = radar else {
                 rqs_lib::set_send_over_2g(false);
                 then();
@@ -2490,6 +2497,65 @@ impl Window {
                 dialog.present(None::<&gtk::Widget>);
             }
         });
+    }
+
+    /// A send on 5 GHz direct Wi-Fi that runs far below normal speed: most
+    /// likely the phone is on a Wi-Fi with a radar channel (we can't see the
+    /// phone's Wi-Fi when sending, and the laptop may not be on that network).
+    /// Checked once per send, 6 seconds after the link is up.
+    fn watch_send_speed(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
+        let imp = self.imp();
+        if msg.state != Some(rqs_lib::TransferState::SendingFiles) {
+            imp.speed_watch.borrow_mut().remove(id);
+            return;
+        }
+        let Some(meta) = msg.metadata.as_ref() else {
+            return;
+        };
+        // 2.4 GHz is slower anyway (and chosen on purpose)
+        if !matches!(meta.link, Some(rqs_lib::TransferLink::DirectWifi { mhz }) if mhz > 4900) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let slow = {
+            let mut watch = imp.speed_watch.borrow_mut();
+            let entry = watch
+                .entry(id.to_string())
+                .or_insert((now, meta.ack_bytes, false));
+            let secs = now.duration_since(entry.0).as_secs_f64();
+            if entry.2 || secs < 6.0 {
+                return;
+            }
+            entry.2 = true;
+            let rate = meta.ack_bytes.saturating_sub(entry.1) as f64 / secs;
+            let left = meta.total_bytes.saturating_sub(meta.ack_bytes);
+            tracing::info!(id, rate_mb_s = rate / 1e6, "Send speed on direct Wi-Fi");
+            // Normal is tens of MB/s; with the phone's radio switching
+            // channels it's 2-4. Not worth a pop-up near the end.
+            rate < 10e6 && left > 30_000_000
+        };
+        // Asked before this send already: the user knows.
+        if !slow || imp.radar_asked.get() {
+            return;
+        }
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Sending Slowly"))
+            .body(gettext(
+                "Packet doesn't need your Wi-Fi. But your phone is probably on a \
+                network that uses a radar channel, where phone makers block the fast \
+                direct link.\n\n\
+                For full speed, disconnect your phone from that Wi-Fi now (turn off \
+                auto-connect).",
+            ))
+            .default_response("ok")
+            .close_response("ok")
+            .build();
+        dialog.add_responses(&[("ok", &gettext("OK"))]);
+        if self.is_visible() {
+            dialog.present(Some(self));
+        } else {
+            dialog.present(None::<&gtk::Widget>);
+        }
     }
 
     fn send_quietly_to(&self, info: objects::EndpointInfo, payload: rqs_lib::OutboundPayload) {
@@ -4331,6 +4397,7 @@ impl Window {
 
                         if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Outbound) {
                             imp.obj().update_api_transfer(id, client_msg);
+                            imp.obj().watch_send_speed(id, client_msg);
                         } else {
                             imp.obj().update_api_incoming(id, client_msg);
                         }
