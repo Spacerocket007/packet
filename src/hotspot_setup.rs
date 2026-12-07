@@ -10,7 +10,10 @@ use anyhow::{Context, anyhow};
 use crate::config;
 
 const HELPER: &str = "/usr/local/libexec/packet-hotspot";
-const POLICY: &str = "/usr/share/polkit-1/actions/io.github.nozwock.Packet.hotspot.policy";
+/// Bumped with every change to build-aux/hotspot/packet-hotspot, so an older
+/// installed helper counts as not set up and the setup is offered again.
+const HELPER_VERSION: u32 = 3;
+const POLICY: &str = "/usr/share/polkit-1/actions/io.github.spacerocket007.Packet.hotspot.policy";
 
 fn in_flatpak() -> bool {
     Path::new("/.flatpak-info").exists()
@@ -33,7 +36,7 @@ pub async fn is_ready() -> bool {
     crate::tokio_runtime()
         .spawn_blocking(|| {
             let script = format!(
-                "test -x {HELPER} && test -f {POLICY} && command -v hostapd && command -v dnsmasq"
+                "test -x {HELPER} && grep -q 'helper-version: {HELPER_VERSION}' {HELPER} && test -f {POLICY} && command -v hostapd && command -v dnsmasq"
             );
             host_command(&["sh", "-c", &script])
                 .output()
@@ -61,7 +64,7 @@ pub async fn run() -> anyhow::Result<()> {
                 for name in [
                     "packet-hotspot",
                     "setup-root.sh",
-                    "io.github.nozwock.Packet.hotspot.policy",
+                    "io.github.spacerocket007.Packet.hotspot.policy",
                 ] {
                     std::fs::copy(src.join(name), dir.join(name))
                         .with_context(|| format!("copying {name}"))?;

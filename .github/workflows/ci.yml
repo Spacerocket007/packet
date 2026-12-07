@@ -58,7 +58,7 @@ jobs:
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: packet.flatpak
-          manifest-path: build-aux/io.github.nozwock.Packet.Devel.json
+          manifest-path: build-aux/io.github.spacerocket007.Packet.Devel.json
           run-tests: true
           cache-key: flatpak-builder-${{ github.sha }}
           arch: ${{ matrix.variant.arch }}

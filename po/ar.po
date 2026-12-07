@@ -63,8 +63,8 @@ msgstr "_عَنْ «باكت»"
 #. Translators: The name should remain untranslated
 #: data/resources/ui/window.blp:38 data/resources/ui/window.blp:63
 #: data/resources/ui/window.blp:140 src/application.rs:238 src/main.rs:57
-#: data/io.github.nozwock.Packet.desktop.in.in:2
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:6
+#: data/io.github.spacerocket007.Packet.desktop.in.in:2
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:6
 msgid "Packet"
 msgstr "باكت"
 
@@ -89,7 +89,7 @@ msgid "Try Again"
 msgstr "أعِد المحاولة"
 
 #: data/resources/ui/window.blp:120
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:22
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:22
 msgid "Main Page"
 msgstr "الصفحة الرئيسة"
 
@@ -560,43 +560,43 @@ msgstr "تعذَّر فتح الملفات"
 msgid "Send with Packet"
 msgstr "أرسِل عبر «باكت»"
 
-#: data/io.github.nozwock.Packet.desktop.in.in:3
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:7
+#: data/io.github.spacerocket007.Packet.desktop.in.in:3
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:7
 msgid "Share files easily"
 msgstr "شارك الملفات بسهولة"
 
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
-#: data/io.github.nozwock.Packet.desktop.in.in:9
+#: data/io.github.spacerocket007.Packet.desktop.in.in:9
 msgid "Gnome;GTK;Quick;Nearby;Share;"
 msgstr "جنوم;جتك;مشاركة;قريب;سريع;Packet;"
 
 #. Trasnlators: The gschema strings won't be used in the app directly and aren't a priority
-#: data/io.github.nozwock.Packet.gschema.xml.in:7
+#: data/io.github.spacerocket007.Packet.gschema.xml.in:7
 msgid "Window width"
 msgstr "عُرض النافذة"
 
-#: data/io.github.nozwock.Packet.gschema.xml.in:11
+#: data/io.github.spacerocket007.Packet.gschema.xml.in:11
 msgid "Window height"
 msgstr "ارتفاع النافذة"
 
-#: data/io.github.nozwock.Packet.gschema.xml.in:15
+#: data/io.github.spacerocket007.Packet.gschema.xml.in:15
 msgid "Window maximized state"
 msgstr "حالة النافذة المكبرة"
 
-#: data/io.github.nozwock.Packet.gschema.xml.in:19
+#: data/io.github.spacerocket007.Packet.gschema.xml.in:19
 msgid "Device name"
 msgstr "اسم الجهاز"
 
-#: data/io.github.nozwock.Packet.gschema.xml.in:23
+#: data/io.github.spacerocket007.Packet.gschema.xml.in:23
 msgid "Device visibility"
 msgstr "مرئية الجهاز"
 
-#: data/io.github.nozwock.Packet.gschema.xml.in:27
+#: data/io.github.spacerocket007.Packet.gschema.xml.in:27
 msgid "Download folder"
 msgstr "مجلد التنزيلات"
 
 #. Trasnlators: The metainfo strings are for Flathub and aren't a priority
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:10
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:10
 msgid ""
 "Send and receive files wirelessly with Android devices using Quick Share or "
 "another device with Packet installed."
@@ -604,7 +604,7 @@ msgstr ""
 "أرسِل واستقبل الملفات لاسلكيًا مع أجهزة أندرويد مستعملًا Quick Share أو مع جهاز "
 "آخر نُصِّب «باكت» عليه."
 
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:11
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:11
 msgid ""
 "Packet requires Bluetooth to be enabled and the devices to be connected to a "
 "Wi-Fi network with mDNS."
@@ -612,11 +612,11 @@ msgstr ""
 "يتطلب «باكت» تفعيل بلوتوث وأن تكون الأجهزة متصلة بشبكة واي فاي ذات mDNS."
 
 #. Trasnlators: These are captions for the screenshots on Flathub
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:18
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:18
 msgid "Sent Share Request"
 msgstr "أُرسل طلب المشاركة"
 
-#: data/io.github.nozwock.Packet.metainfo.xml.in.in:26
+#: data/io.github.spacerocket007.Packet.metainfo.xml.in.in:26
 msgid "Received Share Request"
 msgstr "استُلم طلب المشاركة"
 

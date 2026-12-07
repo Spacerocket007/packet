@@ -14,10 +14,10 @@ use cosmic::{Application, Element};
 
 use packet::Snapshot;
 
-const APP_ID: &str = "io.github.nozwock.Packet.CosmicApplet";
-const ICON: &str = "io.github.nozwock.Packet.CosmicApplet-symbolic";
+const APP_ID: &str = "io.github.spacerocket007.Packet.CosmicApplet";
+const ICON: &str = "io.github.spacerocket007.Packet.CosmicApplet-symbolic";
 /// The same icon with a dot: someone wants to send something.
-const ICON_ATTENTION: &str = "io.github.nozwock.Packet.CosmicApplet-attention-symbolic";
+const ICON_ATTENTION: &str = "io.github.spacerocket007.Packet.CosmicApplet-attention-symbolic";
 
 fn main() -> cosmic::iced::Result {
     cosmic::applet::run::<PacketApplet>(())
@@ -61,6 +61,7 @@ enum Message {
     Cancel(String),
     OpenPacket,
     Respond(String, bool),
+    RunSetup,
     SendPending(String),
     ClearPending,
     Quit,
@@ -196,6 +197,7 @@ impl Application for PacketApplet {
             Message::Cancel(id) => return run(packet::cancel(id)),
             Message::OpenPacket => return self.close_then(packet::show_window()),
             Message::Respond(id, accept) => return run(packet::respond(id, accept)),
+            Message::RunSetup => return run(packet::run_setup()),
             Message::Quit => return self.close_then(packet::quit()),
         }
         Task::none()
@@ -259,6 +261,37 @@ impl Application for PacketApplet {
             "Packet",
             &subtitle,
         ));
+
+        // Direct Wi-Fi isn't set up (first start, or the helper changed in
+        // an update): files would only come over Bluetooth.
+        if self.state.setup_needed {
+            let button = if self.state.setup_running {
+                widget::button::suggested("Waiting for password…")
+            } else {
+                widget::button::suggested("Set Up").on_press(Message::RunSetup)
+            };
+            content = content.push(card(
+                col()
+                    .spacing(10)
+                    .push(
+                        row()
+                            .spacing(12)
+                            .align_y(Alignment::Center)
+                            .push(widget::icon::from_name("network-wireless-symbolic").size(24))
+                            .push(
+                                col()
+                                    .spacing(2)
+                                    .width(Length::Fill)
+                                    .push(widget::text::heading("Direct Wi-Fi needs setup"))
+                                    .push(widget::text::caption(
+                                        "One time, with your password. Until then, files come over Bluetooth (slow).",
+                                    )),
+                            ),
+                    )
+                    .push(button.width(Length::Fill))
+                    .into(),
+            ));
+        }
 
         // Someone sending to us.
         for incoming in &self.state.incoming {

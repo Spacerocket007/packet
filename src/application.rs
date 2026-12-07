@@ -271,7 +271,7 @@ impl Application {
 
     fn setup_css(&self) {
         let provider = gtk::CssProvider::new();
-        provider.load_from_resource("/io/github/nozwock/Packet/style.css");
+        provider.load_from_resource("/io/github/spacerocket007/Packet/style.css");
         if let Some(display) = gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
                 &display,
@@ -390,7 +390,7 @@ impl Default for Application {
     fn default() -> Self {
         glib::Object::builder()
             .property("application-id", APP_ID)
-            .property("resource-base-path", "/io/github/nozwock/Packet/")
+            .property("resource-base-path", "/io/github/spacerocket007/Packet/")
             // Files from a file manager's "Open With → Packet".
             .property("flags", gio::ApplicationFlags::HANDLES_OPEN)
             .build()

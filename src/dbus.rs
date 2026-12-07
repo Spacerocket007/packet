@@ -24,6 +24,8 @@ pub enum ApiCommand {
     Respond(String, bool),
     /// Quit the app (from the applet's menu).
     Quit,
+    /// Run the one-time direct Wi-Fi setup (asks for the password).
+    RunSetup,
 }
 
 /// An incoming request as the applet shows it: (id, from, what, code,
@@ -42,11 +44,15 @@ pub struct Packet {
     /// finished).
     pub transfers: Vec<(String, String, f64, bool)>,
     pub incoming: Vec<Incoming>,
+    /// The direct Wi-Fi helper is missing or outdated.
+    pub setup_needed: bool,
+    /// Its setup is running right now.
+    pub setup_running: bool,
     command_tx: Sender<ApiCommand>,
     pub command_rx: Arc<Mutex<Receiver<ApiCommand>>>,
 }
 
-#[zbus::interface(name = "io.github.nozwock.Packet1")]
+#[zbus::interface(name = "io.github.spacerocket007.Packet1")]
 impl Packet {
     #[zbus(property)]
     pub async fn device_name(&self) -> &str {
@@ -99,6 +105,16 @@ impl Packet {
             self.transfers.clone(),
             self.incoming.clone(),
         )
+    }
+
+    /// Whether direct Wi-Fi needs its one-time setup, and whether that
+    /// setup is running.
+    pub async fn setup_status(&self) -> (bool, bool) {
+        (self.setup_needed, self.setup_running)
+    }
+
+    pub async fn run_setup(&self) {
+        self.command(ApiCommand::RunSetup).await;
     }
 
     pub async fn respond(&self, id: String, accept: bool) {
@@ -177,6 +193,8 @@ pub async fn create_connection(
                     nearby: Vec::new(),
                     transfers: Vec::new(),
                     incoming: Vec::new(),
+                    setup_needed: false,
+                    setup_running: false,
                     command_tx,
                     command_rx: Arc::new(Mutex::new(command_rx)),
                 },

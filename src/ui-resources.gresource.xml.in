@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/io/github/nozwock/Packet/">
+  <gresource prefix="/io/github/spacerocket007/Packet/">
     <file compressed="true" preprocess="xml-stripblanks">shortcuts-dialog.ui</file>
   </gresource>
-  <gresource prefix="/io/github/nozwock/Packet/ui/">@UI_FILES@
+  <gresource prefix="/io/github/spacerocket007/Packet/ui/">@UI_FILES@
   </gresource>
 </gresources>

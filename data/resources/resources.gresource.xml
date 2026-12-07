@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/io/github/nozwock/Packet/">
+  <gresource prefix="/io/github/spacerocket007/Packet/">
     <!-- see https://gtk-rs.org/gtk4-rs/git/docs/gtk4/struct.Application.html#automatic-resources -->
     <file compressed="true">style.css</file>
   </gresource>
 
-  <gresource prefix="/io/github/nozwock/Packet/icons/scalable/status/">
-    <file compressed="true" preprocess="xml-stripblanks" alias="io.github.nozwock.Packet.svg">../icons/io.github.nozwock.Packet.svg</file>
+  <gresource prefix="/io/github/spacerocket007/Packet/icons/scalable/status/">
+    <file compressed="true" preprocess="xml-stripblanks" alias="io.github.spacerocket007.Packet.svg">../icons/io.github.spacerocket007.Packet.svg</file>
   </gresource>
 
-  <gresource prefix="/io/github/nozwock/Packet/">
+  <gresource prefix="/io/github/spacerocket007/Packet/">
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/cross-large-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/network-available-symbolic.svg</file>
     <file compressed="true" preprocess="xml-stripblanks">icons/scalable/actions/eye-not-looking-symbolic.svg</file>

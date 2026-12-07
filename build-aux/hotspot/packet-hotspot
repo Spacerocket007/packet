@@ -1,17 +1,19 @@
 #!/bin/bash
+# helper-version: 3
 # packet-hotspot: a Wi-Fi hotspot for Packet's fast transfers, on a second
 # virtual interface (pkt0) so the normal Wi-Fi connection stays up.
 #
-# Run as root through pkexec (see io.github.nozwock.Packet.hotspot.policy):
+# Run as root through pkexec (see io.github.spacerocket007.Packet.hotspot.policy):
 #   packet-hotspot start SSID PASSWORD [fast|keep]
 #       prints "iface=pkt0 freq=MHz gateway=IP"
 #   packet-hotspot stop
 #
 # Most Wi-Fi cards (e.g. Intel AX2xx) can run a hotspot next to a normal
-# connection only on the same channel. Without a connection, or on a 5 GHz
-# one, the hotspot uses 5 GHz. On a 2.4 GHz connection:
-#   fast (default): pauses the connection until "stop", hotspot on 5 GHz
-#   keep:           keeps the connection, hotspot on its 2.4 GHz channel
+# connection only on the same channel. Without a connection the hotspot
+# uses a free 5 GHz channel. With one:
+#   fast (default): pauses the connection until "stop", hotspot on a free
+#                   5 GHz channel
+#   keep:           keeps the connection, hotspot on its channel
 set -u
 IF=pkt0
 RUN=/run/packet-hotspot
@@ -74,10 +76,54 @@ start)
     iw dev "$IF" set type __ap
 
     f=$(iw dev "$W" link | awk '/freq:/ {print int($2)}')
-    if [ -z "$f" ]; then
-        list="5745 5180 2437"
-    elif [ "$f" -lt 5000 ] && [ "$pref" = fast ]; then
-        # Pause the 2.4 GHz connection for the transfer; "stop" restores it.
+    ok=
+    umask 077
+    try_list() {
+        for f in "$@"; do
+            if [ "$f" -ge 5000 ]; then
+                mode=a; ch=$(( (f - 5000) / 5 ))
+                # 80 MHz first (several times faster), then 20 MHz.
+                case $ch in
+                    36|44|52|60|100|108|116|124|132|140|149|157) ht="[HT40+]" ;;
+                    *) ht="[HT40-]" ;;
+                esac
+                case $ch in
+                    36|40|44|48) seg=42 ;; 52|56|60|64) seg=58 ;; 100|104|108|112) seg=106 ;;
+                    116|120|124|128) seg=122 ;; 132|136|140|144) seg=138 ;; 149|153|157|161) seg=155 ;;
+                    *) seg= ;;
+                esac
+                widths=""
+                [ -n "$seg" ] && widths="ht_capab=$ht\nieee80211ac=1\nvht_oper_chwidth=1\nvht_oper_centr_freq_seg0_idx=$seg\n"
+                widths="$widths|ieee80211ac=1\n"
+            else
+                mode=g; ch=$(( (f - 2407) / 5 )); widths=""
+            fi
+            IFS='|' read -ra opts <<< "$widths"
+            [ ${#opts[@]} -eq 0 ] && opts=("")
+            for extra in "${opts[@]}"; do
+                printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
+                    "$IF" "$ssid" "$mode" "$ch" "$pass" "$extra" > "$RUN/hostapd.conf"
+                # -t -f: keep a timestamped log of phones joining (or failing to).
+                : > "$RUN/hostapd.log"
+                if hostapd -B -t -f "$RUN/hostapd.log" -P "$RUN/hostapd.pid" "$RUN/hostapd.conf"; then
+                    # hostapd can go to the background before the hotspot is
+                    # really on the air: wait for AP-ENABLED.
+                    for _ in $(seq 1 40); do
+                        grep -q "AP-ENABLED" "$RUN/hostapd.log" && { ok=1; return 0; }
+                        sleep 0.25
+                    done
+                    cp "$RUN/hostapd.log" "$RUN/hostapd-failed.log"
+                    [ -f "$RUN/hostapd.pid" ] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null
+                    rm -f "$RUN/hostapd.pid"
+                    sleep 0.5
+                else
+                    cp "$RUN/hostapd.log" "$RUN/hostapd-failed.log"
+                fi
+            done
+        done
+    }
+    pause_connection() {
+        # Pause the connection for the transfer; "stop" restores it.
         echo "$W" > "$RUN/reconnect"
         nmcli device disconnect "$W" >/dev/null 2>&1 || iw dev "$W" disconnect
         # Wait until the card has really left that network.
@@ -89,54 +135,19 @@ start)
         # and those scans make the hotspot's own channel check fail (busy).
         ip link set "$W" down
         sleep 0.5
-        list="5745 5180 $f"
+    }
+    if [ -z "$f" ]; then
+        try_list 5745 5180 2437
+    elif [ "$pref" = fast ]; then
+        # Fastest: pause the connection and use a free 5 GHz channel, so
+        # the transfer doesn't share airtime with the network (or depend on
+        # its channel: radar channels like 5660 don't allow a hotspot).
+        pause_connection
+        try_list 5745 5180 "$f"
     else
-        list=$f
+        # keep: stay connected, so share the network's channel.
+        try_list "$f"
     fi
-    ok=
-    umask 077
-    for f in $list; do
-        if [ "$f" -ge 5000 ]; then
-            mode=a; ch=$(( (f - 5000) / 5 ))
-            # 80 MHz first (several times faster), then 20 MHz.
-            case $ch in
-                36|44|52|60|100|108|116|124|132|140|149|157) ht="[HT40+]" ;;
-                *) ht="[HT40-]" ;;
-            esac
-            case $ch in
-                36|40|44|48) seg=42 ;; 52|56|60|64) seg=58 ;; 100|104|108|112) seg=106 ;;
-                116|120|124|128) seg=122 ;; 132|136|140|144) seg=138 ;; 149|153|157|161) seg=155 ;;
-                *) seg= ;;
-            esac
-            widths=""
-            [ -n "$seg" ] && widths="ht_capab=$ht\nieee80211ac=1\nvht_oper_chwidth=1\nvht_oper_centr_freq_seg0_idx=$seg\n"
-            widths="$widths|ieee80211ac=1\n"
-        else
-            mode=g; ch=$(( (f - 2407) / 5 )); widths=""
-        fi
-        IFS='|' read -ra opts <<< "$widths"
-        [ ${#opts[@]} -eq 0 ] && opts=("")
-        for extra in "${opts[@]}"; do
-            printf 'interface=%s\ndriver=nl80211\nssid=%s\nhw_mode=%s\nchannel=%s\nieee80211n=1\nwmm_enabled=1\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=%s\n%b' \
-                "$IF" "$ssid" "$mode" "$ch" "$pass" "$extra" > "$RUN/hostapd.conf"
-            # -t -f: keep a timestamped log of phones joining (or failing to).
-            : > "$RUN/hostapd.log"
-            if hostapd -B -t -f "$RUN/hostapd.log" -P "$RUN/hostapd.pid" "$RUN/hostapd.conf"; then
-                # hostapd can go to the background before the hotspot is
-                # really on the air: wait for AP-ENABLED.
-                for _ in $(seq 1 40); do
-                    grep -q "AP-ENABLED" "$RUN/hostapd.log" && { ok=1; break 3; }
-                    sleep 0.25
-                done
-                cp "$RUN/hostapd.log" "$RUN/hostapd-failed.log"
-                [ -f "$RUN/hostapd.pid" ] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null
-                rm -f "$RUN/hostapd.pid"
-                sleep 0.5
-            else
-                cp "$RUN/hostapd.log" "$RUN/hostapd-failed.log"
-            fi
-        done
-    done
     [ -n "$ok" ] || { echo "hostapd did not start; last log:" >&2; tail -8 "$RUN/hostapd-failed.log" >&2 2>/dev/null; stop; exit 1; }
 
     ip addr add "$GW/24" dev "$IF"

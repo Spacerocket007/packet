@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MANIFEST=build-aux/io.github.nozwock.Packet.Devel.json
+MANIFEST=build-aux/io.github.spacerocket007.Packet.Devel.json
 APPDIR=.flatpak-dev/app
 
 # Build commands run in the SDK with the source folder mounted and as the

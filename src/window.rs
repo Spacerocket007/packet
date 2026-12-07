@@ -57,7 +57,7 @@ mod imp {
     use super::*;
 
     #[derive(gtk::CompositeTemplate, better_default::Default)]
-    #[template(resource = "/io/github/nozwock/Packet/ui/window.ui")]
+    #[template(resource = "/io/github/spacerocket007/Packet/ui/window.ui")]
     pub struct Window {
         #[default(gio::Settings::new(APP_ID))]
         pub settings: gio::Settings,
@@ -113,8 +113,6 @@ mod imp {
         pub offline_transfers_switch: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub prefer_direct_switch: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub keep_wifi_switch: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub fast_transfer_setup_row: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -208,9 +206,20 @@ mod imp {
         /// Bumped by every dropdown open/close and send: only the latest
         /// delayed stop of the search may run.
         pub search_gen: Cell<u64>,
+        /// Direct Wi-Fi needs its one-time setup (helper missing/outdated).
+        pub setup_needed: Cell<bool>,
+        pub setup_running: Cell<bool>,
+        /// Told the user once this run that transfers fell back to Bluetooth.
+        pub setup_notified: Cell<bool>,
         /// Sends from the panel, kept for one automatic retry when the phone
         /// couldn't be reached: send, retried already.
         pub quiet_sends: RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, bool)>>,
+        /// The radar-channel question was asked for the current send.
+        pub radar_asked: Cell<bool>,
+        /// Sends on 5 GHz direct Wi-Fi, for the slow-send hint: when the
+        /// link came up, bytes sent by then, already checked.
+        pub speed_watch:
+            RefCell<std::collections::HashMap<String, (std::time::Instant, u64, bool)>>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -459,6 +468,9 @@ impl Window {
     fn setup_gactions(&self) {
         let preferences_dialog = gio::ActionEntry::builder("preferences")
             .activate(move |win: &Self, _, _| {
+                // The helper may have changed since the start (updated,
+                // removed): check again so the Set Up row is right.
+                win.update_fast_transfer_setup_row();
                 win.imp()
                     .preferences_dialog
                     .present(win.root().and_downcast_ref::<adw::ApplicationWindow>());
@@ -545,21 +557,6 @@ impl Window {
             .build();
         imp.settings
             .bind(
-                "keep-wifi-during-transfers",
-                &imp.keep_wifi_switch.get(),
-                "active",
-            )
-            .build();
-        imp.settings
-            .bind(
-                "offline-transfers",
-                &imp.keep_wifi_switch.get(),
-                "sensitive",
-            )
-            .get_only()
-            .build();
-        imp.settings
-            .bind(
                 "prefer-direct-wifi",
                 &imp.prefer_direct_switch.get(),
                 "active",
@@ -602,13 +599,6 @@ impl Window {
                 }
             ),
         );
-        imp.settings
-            .connect_changed(Some("keep-wifi-during-transfers"), |settings, _| {
-                rqs_lib::set_offline_transfers(
-                    settings.boolean("offline-transfers"),
-                    settings.boolean("keep-wifi-during-transfers"),
-                );
-            });
         imp.fast_transfer_setup_button.connect_clicked(clone!(
             #[weak(rename_to = this)]
             self,
@@ -1983,6 +1973,9 @@ impl Window {
                     Some(rqs_lib::TransferLink::SwitchingToWifi) => {
                         gettext("Connecting to the phone’s Wi-Fi…")
                     }
+                    Some(rqs_lib::TransferLink::WaitingForPhone) => {
+                        gettext("Waiting for the phone to join the direct Wi-Fi…")
+                    }
                     Some(rqs_lib::TransferLink::Bluetooth)
                     | Some(rqs_lib::TransferLink::WifiFailed) => {
                         gettext("Sending over Bluetooth (slow)…")
@@ -2099,6 +2092,81 @@ impl Window {
         );
     }
 
+    /// Tells the panel applet whether direct Wi-Fi needs its setup.
+    fn publish_setup_status(&self) {
+        let imp = self.imp();
+        let status = (imp.setup_needed.get(), imp.setup_running.get());
+        glib::spawn_future_local(async move {
+            if crate::dbus::get_connection().await.is_none() {
+                return;
+            }
+            let iface_ref = crate::dbus::packet_iface().await;
+            let mut iface = iface_ref.get_mut().await;
+            (iface.setup_needed, iface.setup_running) = status;
+        });
+    }
+
+    /// The one-time direct Wi-Fi setup without the window (from the panel
+    /// or a notification): the system asks for the password, a notification
+    /// tells how it went.
+    fn run_setup_quietly(&self) {
+        let imp = self.imp();
+        if imp.setup_running.replace(true) {
+            return;
+        }
+        self.publish_setup_status();
+        glib::spawn_future_local(clone!(
+            #[weak(rename_to = this)]
+            self,
+            async move {
+                let (title, body) = match crate::hotspot_setup::run().await {
+                    Ok(()) => {
+                        tracing::info!("Hotspot helper installed");
+                        (
+                            gettext("Fast transfers are ready"),
+                            gettext("Files now come over direct Wi-Fi."),
+                        )
+                    }
+                    Err(err) => {
+                        tracing::error!(%err, "Hotspot helper setup failed");
+                        (
+                            gettext("Setup didn’t finish"),
+                            gettext("You can try again from the panel or in Preferences."),
+                        )
+                    }
+                };
+                crate::utils::spawn_notification(
+                    "direct-wifi-setup".into(),
+                    ashpd::desktop::notification::Notification::new(&title).body(body.as_str()),
+                );
+                this.imp().setup_running.set(false);
+                this.update_fast_transfer_setup_row();
+            }
+        ));
+    }
+
+    /// A transfer fell back to Bluetooth: if that's because direct Wi-Fi
+    /// was never set up (or the helper is outdated), say so once.
+    fn notify_setup_needed(&self) {
+        let imp = self.imp();
+        if !imp.setup_needed.get() || imp.setup_notified.replace(true) {
+            return;
+        }
+        crate::utils::spawn_notification(
+            "direct-wifi-setup".into(),
+            ashpd::desktop::notification::Notification::new(&gettext("Transfers are slow"))
+                .body(
+                    gettext("Direct Wi-Fi needs a one-time setup, so files come over Bluetooth.")
+                        .as_str(),
+                )
+                .default_action("setup-direct-wifi")
+                .button(ashpd::desktop::notification::Button::new(
+                    &gettext("Set Up"),
+                    "setup-direct-wifi",
+                )),
+        );
+    }
+
     fn publish_api_transfers(&self) {
         let imp = self.imp();
         let transfers = imp.api_transfers.borrow().clone();
@@ -2133,6 +2201,12 @@ impl Window {
             }
             Some(rqs_lib::TransferLink::DirectWifi { mhz }) => {
                 formatx!(gettext("Direct Wi-Fi, {}"), wifi_band(mhz)).unwrap_or_default()
+            }
+            Some(rqs_lib::TransferLink::Bluetooth | rqs_lib::TransferLink::WifiFailed)
+                if self.imp().setup_needed.get() =>
+            {
+                self.notify_setup_needed();
+                gettext("Direct Wi-Fi needs setup, using Bluetooth (slow)")
             }
             Some(rqs_lib::TransferLink::Bluetooth) => gettext("Over Bluetooth, this is slow"),
             Some(rqs_lib::TransferLink::WifiFailed) => {
@@ -2359,6 +2433,131 @@ impl Window {
         self.send_quietly_to(info, payload);
     }
 
+    /// Before a send: if the Wi-Fi here is on a radar channel, the phone
+    /// (most likely on the same network) can't get full speed. Asks how to
+    /// send, every time, then calls `then`.
+    pub fn before_send(&self, then: impl FnOnce() + 'static, cancelled: impl FnOnce() + 'static) {
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let radar = tokio_runtime()
+                .spawn(rqs_lib::hdl::wifi_radar_channel())
+                .await
+                .ok()
+                .flatten();
+            this.imp().radar_asked.set(radar.is_some());
+            let Some(mhz) = radar else {
+                rqs_lib::set_send_over_2g(false);
+                then();
+                return;
+            };
+            tracing::info!(mhz, "Wi-Fi on a radar channel, asking how to send");
+
+            let dialog = adw::AlertDialog::builder()
+                .heading(gettext("This Wi-Fi Slows Sending"))
+                .body(gettext(
+                    "Packet doesn't need your Wi-Fi. But your phone is probably on this \
+                    network, which uses a radar channel where phone makers block the \
+                    fast direct link.\n\n\
+                    For full speed, disconnect your phone from it during the transfer \
+                    (turn off auto-connect). Or send over 2.4 GHz: slower, nothing to change.",
+                ))
+                .default_response("full")
+                .close_response("cancel")
+                .build();
+            dialog.add_responses(&[
+                ("cancel", &gettext("Cancel")),
+                ("two_g", &gettext("Send over 2.4 GHz")),
+                ("full", &gettext("Send at Full Speed")),
+            ]);
+            dialog.set_response_appearance("full", adw::ResponseAppearance::Suggested);
+
+            let then = RefCell::new(Some(then));
+            let cancelled = RefCell::new(Some(cancelled));
+            dialog.connect_response(None, move |_, response| {
+                let over_2g = match response {
+                    "full" => false,
+                    "two_g" => true,
+                    _ => {
+                        if let Some(f) = cancelled.borrow_mut().take() {
+                            f();
+                        }
+                        return;
+                    }
+                };
+                rqs_lib::set_send_over_2g(over_2g);
+                if let Some(f) = then.borrow_mut().take() {
+                    f();
+                }
+            });
+            // From the panel the window may be hidden: then the dialog gets a
+            // window of its own.
+            if this.is_visible() {
+                dialog.present(Some(&this));
+            } else {
+                dialog.present(None::<&gtk::Widget>);
+            }
+        });
+    }
+
+    /// A send on 5 GHz direct Wi-Fi that runs far below normal speed: most
+    /// likely the phone is on a Wi-Fi with a radar channel (we can't see the
+    /// phone's Wi-Fi when sending, and the laptop may not be on that network).
+    /// Checked once per send, 6 seconds after the link is up.
+    fn watch_send_speed(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
+        let imp = self.imp();
+        if msg.state != Some(rqs_lib::TransferState::SendingFiles) {
+            imp.speed_watch.borrow_mut().remove(id);
+            return;
+        }
+        let Some(meta) = msg.metadata.as_ref() else {
+            return;
+        };
+        // 2.4 GHz is slower anyway (and chosen on purpose)
+        if !matches!(meta.link, Some(rqs_lib::TransferLink::DirectWifi { mhz }) if mhz > 4900) {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let slow = {
+            let mut watch = imp.speed_watch.borrow_mut();
+            let entry = watch
+                .entry(id.to_string())
+                .or_insert((now, meta.ack_bytes, false));
+            let secs = now.duration_since(entry.0).as_secs_f64();
+            if entry.2 || secs < 6.0 {
+                return;
+            }
+            entry.2 = true;
+            let rate = meta.ack_bytes.saturating_sub(entry.1) as f64 / secs;
+            let left = meta.total_bytes.saturating_sub(meta.ack_bytes);
+            tracing::info!(id, rate_mb_s = rate / 1e6, "Send speed on direct Wi-Fi");
+            // Normal is tens of MB/s; with the phone's radio switching
+            // channels it's 2-4. Not worth a pop-up near the end.
+            rate < 10e6 && left > 30_000_000
+        };
+        // Asked before this send already: the user knows.
+        if !slow || imp.radar_asked.get() {
+            return;
+        }
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Sending Slowly"))
+            .body(gettext(
+                "Packet doesn't need your Wi-Fi. But your phone is probably on a \
+                network that uses a radar channel, where phone makers block the fast \
+                direct link.\n\n\
+                For full speed, disconnect your phone from that Wi-Fi now (turn off \
+                auto-connect).",
+            ))
+            .default_response("ok")
+            .close_response("ok")
+            .build();
+        dialog.add_responses(&[("ok", &gettext("OK"))]);
+        if self.is_visible() {
+            dialog.present(Some(self));
+        } else {
+            dialog.present(None::<&gtk::Widget>);
+        }
+    }
+
     fn send_quietly_to(&self, info: objects::EndpointInfo, payload: rqs_lib::OutboundPayload) {
         let imp = self.imp();
         let id = info.id.clone();
@@ -2376,6 +2575,18 @@ impl Window {
             );
             return;
         }
+        let this = self.clone();
+        let this2 = self.clone();
+        let cancelled_id = id.clone();
+        self.before_send(
+            move || this.send_quietly_now(info, payload),
+            move || this2.set_api_transfer(&cancelled_id, gettext("Cancelled"), 0.0, true),
+        );
+    }
+
+    fn send_quietly_now(&self, info: objects::EndpointInfo, payload: rqs_lib::OutboundPayload) {
+        let imp = self.imp();
+        let id = info.id.clone();
         // The phone changes its Bluetooth address now and then: the send may
         // need the search to find it again.
         self.start_mdns_discovery(None);
@@ -2432,6 +2643,7 @@ impl Window {
         imp.applet_seen.set(true);
         match cmd {
             ApiCommand::ShowWindow => self.present(),
+            ApiCommand::RunSetup => self.run_setup_quietly(),
             ApiCommand::Quit => {
                 imp.should_quit.set(true);
                 self.close();
@@ -2459,6 +2671,10 @@ impl Window {
             ApiCommand::Search(on) => {
                 imp.applet_searching.set(on);
                 imp.search_gen.set(imp.search_gen.get() + 1);
+                if on && !imp.setup_running.get() {
+                    // The helper may have changed (an update): check again.
+                    self.update_fast_transfer_setup_row();
+                }
                 if !service_up {
                     return;
                 }
@@ -3429,6 +3645,8 @@ impl Window {
                 let needed = imp.settings.boolean("offline-transfers")
                     && !crate::hotspot_setup::is_ready().await;
                 imp.fast_transfer_setup_row.set_visible(needed);
+                imp.setup_needed.set(needed);
+                this.publish_setup_status();
                 if !needed {
                     // Nothing to set up: later hidden starts stay hidden.
                     _ = imp
@@ -3986,6 +4204,11 @@ impl Window {
                         let action = action_stream.next().await.context("Stream exhausted")?;
                         tracing::info!(action_name = ?action.name(), id = action.id(), params = ?action.parameter(), "Notification action received");
 
+                        if action.name() == "setup-direct-wifi" {
+                            imp.obj().run_setup_quietly();
+                            continue;
+                        }
+
                         if let Some(cached_transfer) = imp.receive_transfer_cache.lock().await.as_mut() {
                             match action.name() {
                                 "consent-accept" => {
@@ -4042,10 +4265,9 @@ impl Window {
     fn setup_rqs_service(&self) -> glib::JoinHandle<()> {
         let imp = self.imp();
 
-        rqs_lib::set_offline_transfers(
-            imp.settings.boolean("offline-transfers"),
-            imp.settings.boolean("keep-wifi-during-transfers"),
-        );
+        // Wi-Fi is always paused during a transfer: the fastest way, and
+        // independent of whatever network the laptop is on.
+        rqs_lib::set_offline_transfers(imp.settings.boolean("offline-transfers"), false);
         // Direct connection on means direct Wi-Fi also on a shared network.
         rqs_lib::set_prefer_direct(imp.settings.boolean("offline-transfers"));
 
@@ -4175,6 +4397,7 @@ impl Window {
 
                         if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Outbound) {
                             imp.obj().update_api_transfer(id, client_msg);
+                            imp.obj().watch_send_speed(id, client_msg);
                         } else {
                             imp.obj().update_api_incoming(id, client_msg);
                         }

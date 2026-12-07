@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <schemalist>
-  <schema path="/io/github/nozwock/Packet/" id="@app-id@" gettext-domain="@gettext-package@">
+  <schema path="/io/github/spacerocket007/Packet/" id="@app-id@" gettext-domain="@gettext-package@">
     <key name="window-width" type="i">
       <default>360</default>
       <!-- Translators: The gschema strings won't be used in the app directly and aren't a priority -->
@@ -55,10 +55,6 @@
     <key name="prefer-direct-wifi" type="b">
       <default>true</default>
       <summary>Don't announce on the local network, so phones always send over the direct Wi-Fi link</summary>
-    </key>
-    <key name="keep-wifi-during-transfers" type="b">
-      <default>false</default>
-      <summary>Keep a 2.4 GHz Wi-Fi connection during transfers instead of pausing it for 5 GHz</summary>
     </key>
   </schema>
 </schemalist>
