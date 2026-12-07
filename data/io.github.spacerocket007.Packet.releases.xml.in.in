@@ -8,7 +8,7 @@
         <li>New look: drop zone, nearby devices on the main page, and every step of a transfer shown as it happens.</li>
         <li>On COSMIC: a panel icon to send, receive and accept from the panel, with Packet staying in the background.</li>
         <li>Open With → Packet sends files to the phone nearby.</li>
-        <li>Transfers always use a free 5 GHz channel at full speed: Wi-Fi pauses for the few seconds of a transfer.</li>
+        <li>Transfers run on a direct 5 GHz link at full speed: Wi-Fi pauses for the few seconds of a transfer. If the phone's own Wi-Fi slows a send down (radar channels), Packet says so and how to fix it.</li>
         <li>Sends retry by themselves when the phone drops the connection, and can always be canceled.</li>
         <li>Hidden really hides this computer from phones nearby.</li>
       </ul>
