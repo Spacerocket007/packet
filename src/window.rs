@@ -2510,28 +2510,37 @@ impl Window {
                 .flatten();
             this.imp().radar_asked.set(radar.is_some());
             PHONE_LEAVING_WIFI.store(false, std::sync::atomic::Ordering::Relaxed);
-            let Some(mhz) = radar else {
+            let Some((mhz, ssid)) = radar else {
                 rqs_lib::set_send_over_2g(false);
                 then();
                 return;
             };
-            tracing::info!(mhz, "Wi-Fi on a radar channel, asking how to send");
+            tracing::info!(mhz, ssid = %ssid, "Wi-Fi on a radar channel, asking how to send");
 
+            // Plain words on purpose: no "DFS", no bands.
             let dialog = adw::AlertDialog::builder()
-                .heading(gettext("This Wi-Fi Slows Sending"))
-                .body(gettext(
-                    "Packet doesn't need your Wi-Fi. But your phone is probably on this \
-                    network, which uses a radar channel where phone makers block the \
-                    fast direct link.\n\n\
-                    For full speed, disconnect your phone from it during the transfer \
-                    (turn off auto-connect). Or send over 2.4 GHz: slower, nothing to change.",
-                ))
+                .heading(gettext("Sending Will Be Slow"))
+                .body(
+                    formatx!(
+                        gettext(
+                            "Your phone is probably connected to “{}”. This Wi-Fi uses a \
+                            channel shared with radar, where phones aren't allowed to start \
+                            a direct connection, so the file would travel slowly.\n\n\
+                            For full speed, first disconnect your phone from “{}” (and turn \
+                            off auto-reconnect for it), then press Send at Full Speed. \
+                            Packet doesn't need Wi-Fi to send."
+                        ),
+                        ssid,
+                        ssid
+                    )
+                    .unwrap_or_default(),
+                )
                 .default_response("full")
                 .close_response("cancel")
                 .build();
             dialog.add_responses(&[
                 ("cancel", &gettext("Cancel")),
-                ("two_g", &gettext("Send over 2.4 GHz")),
+                ("two_g", &gettext("Send Anyway")),
                 ("full", &gettext("Send at Full Speed")),
             ]);
             dialog.set_response_appearance("full", adw::ResponseAppearance::Suggested);
@@ -2609,11 +2618,11 @@ impl Window {
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Sending Slowly"))
             .body(gettext(
-                "Packet doesn't need your Wi-Fi. But your phone is probably on a \
-                network that uses a radar channel, where phone makers block the fast \
-                direct link.\n\n\
-                For full speed, disconnect your phone from that Wi-Fi now (turn off \
-                auto-connect).",
+                "Your phone is probably connected to a Wi-Fi that uses a channel shared \
+                with radar. Phones aren't allowed to start a direct connection there, \
+                so the file travels slowly.\n\n\
+                For full speed, disconnect your phone from that Wi-Fi before your next \
+                send. Packet doesn't need Wi-Fi to send.",
             ))
             .default_response("ok")
             .close_response("ok")
