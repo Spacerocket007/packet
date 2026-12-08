@@ -2519,18 +2519,18 @@ impl Window {
 
             // Plain words on purpose: no "DFS", no bands.
             let dialog = adw::AlertDialog::builder()
-                .heading(gettext("Sending Will Be Slow"))
+                .heading(gettext("Sending May Be Slow"))
                 .body(
                     formatx!(
                         gettext(
-                            "Your phone is probably connected to “{}”. This Wi-Fi uses a \
-                            channel shared with radar, where phones aren't allowed to start \
-                            a direct connection, so the file would travel slowly.\n\n\
-                            For full speed, first disconnect your phone from “{}” (and turn \
-                            off auto-reconnect for it), then press Send at Full Speed. \
+                            "The Wi-Fi here (“{}”) uses a channel shared with radar. If \
+                            your phone is connected to a Wi-Fi here, it isn't allowed to start \
+                            a direct connection on that channel, so the file would travel \
+                            slowly.\n\n\
+                            For full speed, first disconnect your phone from its Wi-Fi (and \
+                            turn off auto-reconnect for it), then press Send at Full Speed. \
                             Packet doesn't need Wi-Fi to send."
                         ),
-                        &ssid,
                         &ssid
                     )
                     .unwrap_or_default(),
