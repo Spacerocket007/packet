@@ -118,6 +118,10 @@ mod imp {
         #[template_child]
         pub fast_transfer_setup_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub packet_wifi_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub packet_wifi_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub run_in_background_switch: TemplateChild<adw::SwitchRow>,
         pub run_in_background_switch_handler_id: RefCell<Option<glib::SignalHandlerId>>,
         #[template_child]
@@ -220,12 +224,18 @@ mod imp {
         /// up again: (the send, when it dropped).
         pub retry_wait:
             RefCell<std::collections::HashMap<String, (rqs_lib::SendInfo, std::time::Instant)>>,
-        /// The radar-channel question was asked for the current send.
-        pub radar_asked: Cell<bool>,
-        /// Sends on 5 GHz direct Wi-Fi, for the slow-send hint: when the
-        /// link came up, bytes sent by then, already checked.
-        pub speed_watch:
-            RefCell<std::collections::HashMap<String, (std::time::Instant, u64, bool)>>,
+        /// Sends whose slowness was explained already (once per send).
+        pub slow_told: RefCell<std::collections::HashSet<String>>,
+        /// The "Sending slowly" message open for a send, closed when it ends.
+        pub slow_dialogs: RefCell<std::collections::HashMap<String, adw::AlertDialog>>,
+        /// Packet's own Wi-Fi, while it's up (stops when dropped).
+        pub packet_wifi: RefCell<Option<rqs_lib::hdl::PacketWifi>>,
+        /// "Make it faster" (or a phone's setup for it), while it lasts.
+        pub faster: RefCell<Option<crate::packet_wifi::Faster>>,
+        pub faster_session: Cell<u64>,
+        /// Devices found on Packet's own Wi-Fi: the same phone again, kept out
+        /// of the device list.
+        pub packet_wifi_ids: RefCell<std::collections::HashSet<String>>,
         #[template_child]
         pub hide_to_panel_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -352,6 +362,11 @@ mod imp {
                         remove_notification(cached_transfer.notification_id.clone());
                     }
                 }
+            }
+
+            // Packet's own Wi-Fi gives the computer its Wi-Fi back.
+            if let Some(wifi) = self.packet_wifi.take() {
+                drop(wifi);
             }
 
             // Abort all looping tasks before closing
@@ -610,6 +625,13 @@ impl Window {
             self,
             move |button| {
                 this.present_fast_transfer_setup_dialog(button.upcast_ref());
+            }
+        ));
+        imp.packet_wifi_button.connect_clicked(clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| {
+                this.make_faster(None, false, None);
             }
         ));
         self.update_fast_transfer_setup_row();
@@ -2497,10 +2519,40 @@ impl Window {
         self.send_quietly_to(info, payload);
     }
 
-    /// Before a send: if the Wi-Fi here is on a radar channel, the phone
-    /// (most likely on the same network) can't get full speed. Asks how to
-    /// send, every time, then calls `then`.
-    pub fn before_send(&self, then: impl FnOnce() + 'static, cancelled: impl FnOnce() + 'static) {
+    /// From the panel the window may be hidden: then a dialog gets a window
+    /// of its own.
+    fn present_dialog(&self, dialog: &impl IsA<adw::Dialog>) {
+        if self.is_visible() {
+            dialog.present(Some(self));
+        } else {
+            dialog.present(None::<&gtk::Widget>);
+        }
+    }
+
+    /// Before a send of files: if they're big and the Wi-Fi here is on a
+    /// radar channel (the phone is most likely on it, and would take the
+    /// files in slowly), offers "Make it faster" first. Small sends, and
+    /// sends from other Wi-Fi, just go.
+    pub fn before_send(
+        &self,
+        target: Option<crate::packet_wifi::FasterTarget>,
+        then: impl FnOnce() + 'static,
+        cancelled: impl FnOnce() + 'static,
+    ) {
+        let Some(target) = target.filter(|t| !t.files.is_empty()) else {
+            then();
+            return;
+        };
+        let total: u64 = target
+            .files
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len())
+            .sum();
+        if total < crate::packet_wifi::BIG_SEND || self.imp().faster.borrow().is_some() {
+            then();
+            return;
+        }
         let this = self.clone();
         glib::spawn_future_local(async move {
             let radar = tokio_runtime()
@@ -2508,129 +2560,600 @@ impl Window {
                 .await
                 .ok()
                 .flatten();
-            this.imp().radar_asked.set(radar.is_some());
-            PHONE_LEAVING_WIFI.store(false, std::sync::atomic::Ordering::Relaxed);
-            let Some((mhz, ssid)) = radar else {
-                rqs_lib::set_send_over_2g(false);
+            if radar.is_none() || !crate::hotspot_setup::is_ready().await {
                 then();
                 return;
-            };
-            tracing::info!(mhz, ssid = %ssid, "Wi-Fi on a radar channel, asking how to send");
-
-            // Plain words on purpose: no "DFS", no bands.
+            }
+            tracing::info!(
+                total,
+                "Big send from a radar-channel Wi-Fi, offering Packet's Wi-Fi"
+            );
+            // Plain words on purpose: no "DFS", no bands, no buffers.
             let dialog = adw::AlertDialog::builder()
-                .heading(gettext("Sending May Be Slow"))
-                .body(
-                    formatx!(
-                        gettext(
-                            "The Wi-Fi here (“{}”) uses a channel shared with radar. If \
-                            your phone is on a Wi-Fi here, it can't make a direct connection \
-                            on that channel, so sending would be slow.\n\n\
-                            For full speed, make sure auto-reconnect is off for your phone's \
-                            Wi-Fi, then press Send at Full Speed. Your phone may leave that \
-                            Wi-Fi during the transfer: that's fine, Packet works without it."
-                        ),
-                        &ssid
-                    )
-                    .unwrap_or_default(),
-                )
-                .default_response("full")
+                .heading(gettext("Send faster over Packet's Wi-Fi?"))
+                .body(gettext(
+                    "Files go straight to your phone, never over mobile data or the internet.\n\
+                    The Wi-Fi here can slow down big transfers to your phone.",
+                ))
+                .extra_child(&crate::packet_wifi::why(&crate::packet_wifi::why_text(
+                    rqs_lib::SlowCause::PhoneOnRadarWifi,
+                )))
+                .default_response("faster")
                 .close_response("cancel")
                 .build();
             dialog.add_responses(&[
                 ("cancel", &gettext("Cancel")),
-                ("two_g", &gettext("Send Anyway")),
-                ("full", &gettext("Send at Full Speed")),
+                ("send", &gettext("Send anyway")),
+                ("faster", &gettext("Make it faster")),
             ]);
-            dialog.set_response_appearance("full", adw::ResponseAppearance::Suggested);
-
+            dialog.set_response_appearance("faster", adw::ResponseAppearance::Suggested);
             let then = RefCell::new(Some(then));
             let cancelled = RefCell::new(Some(cancelled));
-            dialog.connect_response(None, move |_, response| {
-                let over_2g = match response {
-                    "full" => {
-                        PHONE_LEAVING_WIFI.store(true, std::sync::atomic::Ordering::Relaxed);
-                        false
-                    }
-                    "two_g" => true,
-                    _ => {
-                        if let Some(f) = cancelled.borrow_mut().take() {
+            let target = RefCell::new(Some(target));
+            dialog.connect_response(
+                None,
+                clone!(
+                    #[weak]
+                    this,
+                    move |_, response| {
+                        if response == "send" {
+                            if let Some(f) = then.borrow_mut().take() {
+                                f();
+                            }
+                        } else if response == "faster" {
+                            let t = target.borrow_mut().take();
+                            let c = cancelled.borrow_mut().take();
+                            if let (Some(t), Some(c)) = (t, c) {
+                                let on_abort: Box<dyn FnOnce()> = Box::new(c);
+                                this.make_faster(Some(t), false, Some(on_abort));
+                            }
+                        } else if let Some(f) = cancelled.borrow_mut().take() {
                             f();
                         }
-                        return;
                     }
-                };
-                rqs_lib::set_send_over_2g(over_2g);
-                if let Some(f) = then.borrow_mut().take() {
-                    f();
-                }
-            });
-            // From the panel the window may be hidden: then the dialog gets a
-            // window of its own.
-            if this.is_visible() {
-                dialog.present(Some(&this));
-            } else {
-                dialog.present(None::<&gtk::Widget>);
-            }
+                ),
+            );
+            this.present_dialog(&dialog);
         });
     }
 
-    /// A send on 5 GHz direct Wi-Fi that runs far below normal speed: most
-    /// likely the phone is on a Wi-Fi with a radar channel (we can't see the
-    /// phone's Wi-Fi when sending, and the laptop may not be on that network).
-    /// Checked once per send, 6 seconds after the link is up.
+    /// A send on direct Wi-Fi that runs far below normal speed: the library
+    /// works out why and how long it takes (`rqs_lib::SlowSend`, 5 s into the
+    /// send), and Packet explains it, once per send, offering "Make it
+    /// faster" (Packet's own Wi-Fi). A slow send still goes through.
     fn watch_send_speed(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
         let imp = self.imp();
         if msg.state != Some(rqs_lib::TransferState::SendingFiles) {
-            imp.speed_watch.borrow_mut().remove(id);
+            imp.slow_told.borrow_mut().remove(id);
+            // Ended (or stopped for Packet's Wi-Fi): its message goes too.
+            let open = imp.slow_dialogs.borrow_mut().remove(id);
+            if let Some(dialog) = open {
+                dialog.force_close();
+            }
             return;
         }
         let Some(meta) = msg.metadata.as_ref() else {
             return;
         };
-        // 2.4 GHz is slower anyway (and chosen on purpose)
-        if !matches!(meta.link, Some(rqs_lib::TransferLink::DirectWifi { mhz }) if mhz > 4900) {
+        let Some(slow) = meta.slow else {
+            return;
+        };
+        if imp.faster.borrow().is_some() || !imp.slow_told.borrow_mut().insert(id.to_string()) {
             return;
         }
-        let now = std::time::Instant::now();
-        let slow = {
-            let mut watch = imp.speed_watch.borrow_mut();
-            let entry = watch
-                .entry(id.to_string())
-                .or_insert((now, meta.ack_bytes, false));
-            let secs = now.duration_since(entry.0).as_secs_f64();
-            if entry.2 || secs < 6.0 {
+        tracing::info!(
+            id,
+            cause = ?slow.cause,
+            secs_left = slow.secs_left,
+            "Sending slowly, explaining why"
+        );
+        let target = match &meta.payload {
+            Some(rqs_lib::hdl::info::TransferPayload::Files(files)) => {
+                Some(crate::packet_wifi::FasterTarget {
+                    id: id.to_string(),
+                    name: meta
+                        .source
+                        .as_ref()
+                        .map(|s| s.name.clone())
+                        .unwrap_or_else(|| gettext("Unknown device")),
+                    files: files.clone(),
+                })
+            }
+            _ => None,
+        };
+        let id = id.to_string();
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let can_faster = target.is_some() && crate::hotspot_setup::is_ready().await;
+            let imp = this.imp();
+            // Ended while checking.
+            if !imp.slow_told.borrow().contains(&id) {
                 return;
             }
-            entry.2 = true;
-            let rate = meta.ack_bytes.saturating_sub(entry.1) as f64 / secs;
-            let left = meta.total_bytes.saturating_sub(meta.ack_bytes);
-            tracing::info!(id, rate_mb_s = rate / 1e6, "Send speed on direct Wi-Fi");
-            // Normal is tens of MB/s; with the phone's radio switching
-            // channels it's 2-4. Not worth a pop-up near the end.
-            rate < 10e6 && left > 30_000_000
-        };
-        // Asked before this send already: the user knows.
-        if !slow || imp.radar_asked.get() {
+            // Plain words on purpose: first that nothing goes over mobile data.
+            let dialog = adw::AlertDialog::builder()
+                .heading(
+                    formatx!(
+                        gettext("Sending slowly · {}"),
+                        crate::packet_wifi::about_left(slow.secs_left)
+                    )
+                    .unwrap_or_default(),
+                )
+                .body(gettext(
+                    "Files go straight to your phone, never over mobile data or the internet.\n\
+                    Your phone's current network settings slow down direct transfers.",
+                ))
+                .extra_child(&crate::packet_wifi::why(&crate::packet_wifi::why_text(
+                    slow.cause,
+                )))
+                .default_response(if can_faster { "faster" } else { "keep" })
+                .close_response("keep")
+                .build();
+            dialog.add_responses(&[("keep", &gettext("Keep going"))]);
+            if can_faster {
+                dialog.add_responses(&[("faster", &gettext("Make it faster"))]);
+                dialog.set_response_appearance("faster", adw::ResponseAppearance::Suggested);
+            }
+            let target = RefCell::new(target);
+            dialog.connect_response(
+                None,
+                clone!(
+                    #[weak]
+                    this,
+                    #[strong]
+                    id,
+                    move |_, response| {
+                        this.imp().slow_dialogs.borrow_mut().remove(&id);
+                        // Still sending? It may have ended meanwhile.
+                        let sending = this.imp().slow_told.borrow().contains(&id);
+                        if response == "faster" && sending {
+                            if let Some(t) = target.borrow_mut().take() {
+                                this.make_faster(Some(t), true, None);
+                            }
+                        }
+                    }
+                ),
+            );
+            imp.slow_dialogs
+                .borrow_mut()
+                .insert(id.clone(), dialog.clone());
+            this.present_dialog(&dialog);
+        });
+    }
+
+    /// Stops a send (as its Cancel button does).
+    fn cancel_send(&self, id: &str) {
+        let imp = self.imp();
+        let mut guard = imp.rqs.blocking_lock();
+        if let Some(rqs) = guard.as_mut() {
+            _ = rqs
+                .message_sender
+                .send(rqs_lib::channel::ChannelMessage {
+                    id: id.to_string(),
+                    msg: rqs_lib::channel::Message::Lib {
+                        action: rqs_lib::channel::TransferAction::TransferCancel,
+                    },
+                })
+                .inspect_err(|err| tracing::error!(%err));
+        }
+    }
+
+    /// "Make it faster": moves a send to Packet's own Wi-Fi. Without a
+    /// target, only lets a phone join it once (from Preferences). Stops the
+    /// slow send first if `stop_first`. A phone that knows the network and
+    /// has no other Wi-Fi joins by itself (in about 5 s), else from the QR
+    /// code; the send then starts again over it, and Packet's Wi-Fi stops
+    /// when it ends. `on_abort` runs if it ends without that send.
+    pub fn make_faster(
+        &self,
+        target: Option<crate::packet_wifi::FasterTarget>,
+        stop_first: bool,
+        on_abort: Option<Box<dyn FnOnce()>>,
+    ) {
+        use crate::packet_wifi::{Faster, Phase};
+        let imp = self.imp();
+        if imp.faster.borrow().is_some() {
             return;
         }
-        let dialog = adw::AlertDialog::builder()
-            .heading(gettext("Sending Slowly"))
-            .body(gettext(
-                "Your phone is probably on a Wi-Fi that uses a channel shared with \
-                radar. It can't make a direct connection there, so sending is slow.\n\n\
-                For full speed next time, make sure auto-reconnect is off for your \
-                phone's Wi-Fi before you send. Your phone may leave that Wi-Fi during \
-                the transfer: that's fine, Packet works without it.",
-            ))
-            .default_response("ok")
-            .close_response("ok")
+        let session = imp.faster_session.get() + 1;
+        imp.faster_session.set(session);
+        tracing::info!(?target, stop_first, "Make it faster");
+
+        let status = gtk::Label::builder()
+            .wrap(true)
+            .justify(gtk::Justification::Center)
             .build();
-        dialog.add_responses(&[("ok", &gettext("OK"))]);
-        if self.is_visible() {
-            dialog.present(Some(self));
+        let code_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        code_box.set_visible(false);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        content.append(&code_box);
+        content.append(&status);
+        let sending = target.is_some();
+        let dialog = adw::AlertDialog::builder()
+            .heading(if sending {
+                gettext("Make it faster")
+            } else {
+                gettext("Faster sending in weak spots")
+            })
+            .body(if sending {
+                gettext(
+                    "Your phone joins Packet's Wi-Fi for this transfer, then the send starts \
+                    again. Your phone asks you to accept it once more.",
+                )
+            } else {
+                gettext(
+                    "Your phone joins Packet's Wi-Fi once. When a send is slow later, it can \
+                    switch to it by itself or with this code.",
+                )
+            })
+            .extra_child(&content)
+            .close_response("close")
+            .build();
+        dialog.add_responses(&[("close", &gettext("Cancel"))]);
+        let dialog_open = Rc::new(Cell::new(true));
+        dialog.connect_closed(clone!(
+            #[strong]
+            dialog_open,
+            move |_| dialog_open.set(false)
+        ));
+        dialog.connect_response(
+            None,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, _| {
+                    // Closed by the user, not for the send over Packet's Wi-Fi.
+                    let ends = this
+                        .imp()
+                        .faster
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|f| f.session == session && f.phase != Phase::Sending);
+                    if ends {
+                        this.faster_end();
+                    }
+                }
+            ),
+        );
+        imp.faster.replace(Some(Faster {
+            session,
+            target: target.clone(),
+            phase: if stop_first {
+                Phase::Stopping
+            } else {
+                Phase::Starting
+            },
+            dialog: dialog.clone(),
+            dialog_open,
+            status: status.clone(),
+            code_box,
+            on_abort,
+        }));
+        self.present_dialog(&dialog);
+
+        if stop_first {
+            status.set_label(&gettext("Stopping the slow send…"));
+            if let Some(t) = &target {
+                self.cancel_send(&t.id);
+            }
+            // Goes on when the send reports it stopped, or after 5 s anyway.
+            glib::timeout_add_seconds_local_once(
+                5,
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move || {
+                        let stopping =
+                            this.imp().faster.borrow().as_ref().is_some_and(|f| {
+                                f.session == session && f.phase == Phase::Stopping
+                            });
+                        if stopping {
+                            this.faster_start_wifi();
+                        }
+                    }
+                ),
+            );
         } else {
-            dialog.present(None::<&gtk::Widget>);
+            self.faster_start_wifi();
+        }
+    }
+
+    fn faster_start_wifi(&self) {
+        use crate::packet_wifi::Phase;
+        let imp = self.imp();
+        let session = {
+            let mut faster = imp.faster.borrow_mut();
+            let Some(f) = faster.as_mut() else {
+                return;
+            };
+            if !matches!(f.phase, Phase::Stopping | Phase::Starting) {
+                return;
+            }
+            f.phase = Phase::Starting;
+            f.status.set_label(&gettext("Starting Packet's Wi-Fi…"));
+            f.session
+        };
+        let (name, password) =
+            crate::packet_wifi::credentials(&imp.settings, &self.get_device_name_state());
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let (n, p) = (name.clone(), password.clone());
+            let started = tokio_runtime()
+                .spawn(async move { rqs_lib::hdl::PacketWifi::start(&n, &p).await })
+                .await;
+            let imp = this.imp();
+            let current = imp
+                .faster
+                .borrow()
+                .as_ref()
+                .is_some_and(|f| f.session == session && f.phase == Phase::Starting);
+            match started {
+                Ok(Ok(wifi)) if current => {
+                    tracing::info!(gateway = %wifi.gateway(), "Packet's Wi-Fi is up");
+                    let old = imp.packet_wifi.replace(Some(wifi));
+                    if let Some(old) = old {
+                        _ = tokio_runtime().spawn_blocking(move || drop(old));
+                    }
+                    rqs_lib::set_look_on_packet_wifi(true);
+                    // Look for the phone on it, and keep looking.
+                    imp.search_gen.set(imp.search_gen.get() + 1);
+                    this.start_mdns_discovery(Some(true));
+                    this.faster_wait_for_phone(session, &name, &password);
+                }
+                Ok(Ok(wifi)) => {
+                    // Closed meanwhile.
+                    _ = tokio_runtime().spawn_blocking(move || drop(wifi));
+                }
+                Ok(Err(err)) => {
+                    tracing::error!(err = format!("{err:#}"), "Packet's Wi-Fi couldn't start");
+                    this.faster_failed(session);
+                }
+                Err(err) => {
+                    tracing::error!(%err, "Packet's Wi-Fi couldn't start");
+                    this.faster_failed(session);
+                }
+            }
+        });
+    }
+
+    fn faster_failed(&self, session: u64) {
+        use crate::packet_wifi::Phase;
+        let mut faster = self.imp().faster.borrow_mut();
+        if let Some(f) = faster.as_mut().filter(|f| f.session == session) {
+            f.phase = Phase::Failed;
+            f.status.set_label(&gettext(
+                "Packet's Wi-Fi couldn't start. Try again in a moment.",
+            ));
+            f.dialog.set_response_label("close", &gettext("Close"));
+        }
+    }
+
+    /// Packet's Wi-Fi is up: a phone that joined it before gets 6 s to join
+    /// by itself (it does within about 5 s when it has no other Wi-Fi),
+    /// then the QR code shows. It may still join later.
+    fn faster_wait_for_phone(&self, session: u64, name: &str, password: &str) {
+        use crate::packet_wifi::Phase;
+        let imp = self.imp();
+        let known = {
+            let mut faster = imp.faster.borrow_mut();
+            let Some(f) = faster.as_mut().filter(|f| f.session == session) else {
+                return;
+            };
+            f.phase = Phase::Waiting;
+            let code =
+                crate::packet_wifi::qr_code(&crate::packet_wifi::qr_text(name, password), 220);
+            let hint = gtk::Label::builder()
+                .wrap(true)
+                .justify(gtk::Justification::Center)
+                .build();
+            hint.set_markup(&if f.target.is_some() {
+                gettext(
+                    "Scan with your phone's camera to join Packet's Wi-Fi for this transfer. \
+                    It has no internet: if your phone asks, choose <b>Always</b>.",
+                )
+            } else {
+                gettext(
+                    "Scan with your phone's camera to join Packet's Wi-Fi. It has no \
+                    internet: if your phone asks, choose <b>Always</b>.",
+                )
+            });
+            f.code_box.append(&code);
+            f.code_box.append(&hint);
+            match &f.target {
+                Some(t) if crate::packet_wifi::knows_phone(&imp.settings, &t.name) => {
+                    f.status
+                        .set_label(&gettext("Connecting your phone to Packet's Wi-Fi…"));
+                    true
+                }
+                _ => {
+                    f.code_box.set_visible(true);
+                    f.status.set_label(&gettext("Waiting for your phone…"));
+                    false
+                }
+            }
+        };
+        if known {
+            glib::timeout_add_seconds_local_once(
+                6,
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move || {
+                        let faster = this.imp().faster.borrow();
+                        if let Some(f) = faster
+                            .as_ref()
+                            .filter(|f| f.session == session && f.phase == Phase::Waiting)
+                        {
+                            f.code_box.set_visible(true);
+                            f.status.set_label(&gettext("Waiting for your phone…"));
+                        }
+                    }
+                ),
+            );
+        }
+        // Not forever: Packet's Wi-Fi pauses the computer's own.
+        glib::timeout_add_seconds_local_once(
+            180,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || {
+                    let waiting = this
+                        .imp()
+                        .faster
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|f| f.session == session && f.phase == Phase::Waiting);
+                    if waiting {
+                        tracing::info!("No phone joined Packet's Wi-Fi in time");
+                        this.faster_end();
+                    }
+                }
+            ),
+        );
+    }
+
+    /// A device found while looking on Packet's own Wi-Fi: the phone that
+    /// joined it. Never shown in the device list (it's the same phone).
+    /// True if it was one of those.
+    fn faster_on_endpoint(&self, ei: &rqs_lib::EndpointInfo) -> bool {
+        use crate::packet_wifi::Phase;
+        let imp = self.imp();
+        if imp.packet_wifi_ids.borrow().contains(&ei.id) {
+            return true;
+        }
+        let ours = match (ei.ip.as_deref(), imp.packet_wifi.borrow().as_ref()) {
+            (Some(ip), Some(wifi)) => wifi.has_address(ip),
+            _ => false,
+        };
+        if !ours {
+            return false;
+        }
+        imp.packet_wifi_ids.borrow_mut().insert(ei.id.clone());
+        if ei.present == Some(false) {
+            return true;
+        }
+        let (Some(ip), Some(port)) = (ei.ip.clone(), ei.port.clone()) else {
+            return true;
+        };
+        let name = ei.name.clone().unwrap_or_default();
+        tracing::info!(name = %name, ip = %ip, "A phone joined Packet's Wi-Fi");
+        let target = {
+            let mut faster = imp.faster.borrow_mut();
+            let Some(f) = faster.as_mut().filter(|f| f.phase == Phase::Waiting) else {
+                return true;
+            };
+            crate::packet_wifi::remember_phone(&imp.settings, &name);
+            match f.target.clone() {
+                Some(t) => {
+                    f.phase = Phase::Sending;
+                    Some((t, f.dialog.clone(), f.dialog_open.get()))
+                }
+                None => {
+                    f.phase = Phase::Joined;
+                    f.code_box.set_visible(false);
+                    f.status.set_label(&gettext(
+                        "Your phone joined Packet's Wi-Fi. When a send is slow, it can switch \
+                        to it.",
+                    ));
+                    f.dialog.set_response_label("close", &gettext("Done"));
+                    None
+                }
+            }
+        };
+        if let Some((t, dialog, open)) = target {
+            if open {
+                dialog.force_close();
+            }
+            self.faster_send(t, format!("{ip}:{port}"));
+        }
+        true
+    }
+
+    /// The same files again, to the phone on Packet's Wi-Fi, shown on the
+    /// same device card.
+    fn faster_send(&self, t: crate::packet_wifi::FasterTarget, addr: String) {
+        let imp = self.imp();
+        tracing::info!(id = %t.id, addr = %addr, "Sending again over Packet's Wi-Fi");
+        let cache = imp.send_transfers_id_cache.clone();
+        let card_id = t.id.clone();
+        glib::spawn_future_local(async move {
+            if let Some(item) = cache.lock().await.get(&card_id) {
+                item.set_transfer_state(TransferState::Connecting);
+            }
+        });
+        let payload_sender = imp.payload_sender.clone();
+        let send = rqs_lib::SendInfo {
+            id: t.id,
+            name: t.name,
+            addr,
+            ob: rqs_lib::OutboundPayload::Files(t.files),
+        };
+        tokio_runtime().spawn(async move {
+            let mut guard = payload_sender.lock().await;
+            let Some(sender) = guard.as_mut() else {
+                tracing::error!("Packet's service isn't running, can't send");
+                return;
+            };
+            _ = sender
+                .send(send)
+                .await
+                .inspect_err(|err| tracing::error!(%err, "Couldn't start the send"));
+        });
+    }
+
+    /// Follows the send "Make it faster" stops, then the one it starts.
+    fn faster_on_send_event(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
+        use crate::packet_wifi::Phase;
+        use rqs_lib::TransferState as S;
+        let ended = matches!(
+            msg.state,
+            Some(S::Finished | S::Cancelled | S::Rejected | S::Disconnected)
+        );
+        if !ended {
+            return;
+        }
+        let phase = {
+            let faster = self.imp().faster.borrow();
+            match faster.as_ref() {
+                Some(f) if f.target.as_ref().is_some_and(|t| t.id == id) => f.phase,
+                _ => return,
+            }
+        };
+        match phase {
+            Phase::Stopping => self.faster_start_wifi(),
+            Phase::Sending => {
+                tracing::info!(id, "The send over Packet's Wi-Fi ended");
+                self.faster_end();
+            }
+            _ => {}
+        }
+    }
+
+    /// Ends "Make it faster": closes its message, stops Packet's Wi-Fi (the
+    /// computer gets its own Wi-Fi back) and stops looking on it.
+    fn faster_end(&self) {
+        use crate::packet_wifi::Phase;
+        let imp = self.imp();
+        let Some(f) = imp.faster.borrow_mut().take() else {
+            return;
+        };
+        if f.dialog_open.get() {
+            f.dialog.force_close();
+        }
+        if f.phase != Phase::Sending {
+            if let Some(on_abort) = f.on_abort {
+                on_abort();
+            }
+        }
+        let wifi = imp.packet_wifi.borrow_mut().take();
+        if let Some(wifi) = wifi {
+            tracing::info!("Stopping Packet's Wi-Fi");
+            _ = tokio_runtime().spawn_blocking(move || drop(wifi));
+        }
+        rqs_lib::set_look_on_packet_wifi(false);
+        if imp.is_mdns_discovery_on.get() {
+            self.start_mdns_discovery(Some(true));
         }
     }
 
@@ -2651,12 +3174,24 @@ impl Window {
             );
             return;
         }
+        let target = match &payload {
+            rqs_lib::OutboundPayload::Files(files) => Some(crate::packet_wifi::FasterTarget {
+                id: id.clone(),
+                name: info
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| gettext("Unknown device")),
+                files: files.clone(),
+            }),
+            _ => None,
+        };
         let this = self.clone();
         let this2 = self.clone();
         let cancelled_id = id.clone();
         self.before_send(
+            target,
             move || this.send_quietly_now(info, payload),
-            move || this2.set_api_transfer(&cancelled_id, gettext("Cancelled"), 0.0, true),
+            move || this2.set_api_transfer(&cancelled_id, gettext("Canceled"), 0.0, true),
         );
     }
 
@@ -3725,6 +4260,9 @@ impl Window {
                 let needed = imp.settings.boolean("offline-transfers")
                     && !crate::hotspot_setup::is_ready().await;
                 imp.fast_transfer_setup_row.set_visible(needed);
+                // Packet's own Wi-Fi uses the same helper.
+                imp.packet_wifi_row
+                    .set_visible(imp.settings.boolean("offline-transfers") && !needed);
                 imp.setup_needed.set(needed);
                 this.publish_setup_status();
                 if !needed {
@@ -4472,6 +5010,7 @@ impl Window {
                         if matches!(client_msg.kind, rqs_lib::channel::TransferKind::Outbound) {
                             imp.obj().update_api_transfer(id, client_msg);
                             imp.obj().watch_send_speed(id, client_msg);
+                            imp.obj().faster_on_send_event(id, client_msg);
                         } else {
                             imp.obj().update_api_incoming(id, client_msg);
                         }
@@ -4629,6 +5168,11 @@ impl Window {
                     loop {
                         {
                             let endpoint_info = rx.recv().await.unwrap();
+                            // The phone on Packet's own Wi-Fi ("Make it
+                            // faster"): not another device.
+                            if imp.obj().faster_on_endpoint(&endpoint_info) {
+                                continue;
+                            }
                             imp.obj()
                                 .update_nearby(objects::EndpointInfo(endpoint_info.clone()));
                             if endpoint_info.present != Some(false) {
@@ -4788,24 +5332,12 @@ fn on_cosmic() -> bool {
 }
 
 /// What a send that is still reaching the phone is doing, in words.
-/// The user picked full speed at the radar-channel question: they're
-/// taking the phone off its Wi-Fi, and the phone then shows up under a new
-/// Bluetooth address, which takes a while to find.
-static PHONE_LEAVING_WIFI: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
 pub fn connecting_text() -> String {
     let Some((elapsed, need_address)) = rqs_lib::hdl::ble_gatt::connect_status() else {
         return gettext("Reaching the phone…");
     };
     let secs = elapsed.as_secs();
-    if need_address && PHONE_LEAVING_WIFI.load(std::sync::atomic::Ordering::Relaxed) {
-        formatx!(
-            gettext("Phone is reconnecting on a different channel · can take up to 30 s · {} s"),
-            secs
-        )
-        .unwrap_or_default()
-    } else if need_address {
+    if need_address {
         formatx!(
             gettext("Phone changed its Bluetooth address, finding it again · {} s"),
             secs

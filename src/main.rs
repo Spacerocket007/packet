@@ -7,6 +7,7 @@ mod ext;
 mod hotspot_setup;
 mod monitors;
 mod objects;
+mod packet_wifi;
 mod plugins;
 #[cfg(target_os = "linux")]
 mod tray;

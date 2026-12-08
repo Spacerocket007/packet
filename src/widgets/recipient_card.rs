@@ -63,8 +63,10 @@ pub fn handle_recipient_card_clicked(win: &Window, list_box: &gtk::ListBox, row:
 
     // Only reset this on Cancelled
     row.set_activatable(false);
+    let target = faster_target(&model_item);
     let (w, row) = (win.clone(), row.clone());
     win.before_send(
+        target,
         move || emit_send_request(&w, &model_item),
         // Not sent after all: the card can be tapped again.
         move || row.set_activatable(true),
@@ -74,8 +76,25 @@ pub fn handle_recipient_card_clicked(win: &Window, list_box: &gtk::ListBox, row:
 /// Starts sending to a device without a click on its card (a tile tapped on
 /// the main page).
 pub fn send_to(win: &Window, model_item: &SendRequestState) {
+    let target = faster_target(model_item);
     let (w, item) = (win.clone(), model_item.clone());
-    win.before_send(move || emit_send_request(&w, &item), || {});
+    win.before_send(target, move || emit_send_request(&w, &item), || {});
+}
+
+/// What "Make it faster" needs to send the same files again (files only).
+fn faster_target(model_item: &SendRequestState) -> Option<crate::packet_wifi::FasterTarget> {
+    if model_item.imp().text.borrow().is_some() {
+        return None;
+    }
+    let info = model_item.endpoint_info();
+    Some(crate::packet_wifi::FasterTarget {
+        id: info.id.clone(),
+        name: info
+            .name
+            .clone()
+            .unwrap_or_else(|| gettext("Unknown device")),
+        files: model_item.imp().files.borrow().clone(),
+    })
 }
 
 fn emit_send_request(win: &Window, model_item: &SendRequestState) {

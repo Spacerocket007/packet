@@ -44,6 +44,18 @@
     <key name="enable-tray-icon" type="b">
       <default>false</default>
     </key>
+    <key name="packet-wifi-name" type="s">
+      <default>''</default>
+      <summary>The name of Packet's own Wi-Fi (made once, then kept)</summary>
+    </key>
+    <key name="packet-wifi-password" type="s">
+      <default>''</default>
+      <summary>The password of Packet's own Wi-Fi (made once, then kept)</summary>
+    </key>
+    <key name="packet-wifi-phones" type="as">
+      <default>[]</default>
+      <summary>Phones that joined Packet's own Wi-Fi before</summary>
+    </key>
     <key name="fast-transfer-setup-offered" type="b">
       <default>false</default>
       <summary>Whether the fast transfer setup was offered on first start</summary>

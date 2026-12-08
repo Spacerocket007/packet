@@ -769,6 +769,18 @@ Adw.PreferencesDialog preferences_dialog {
                     ]
                 }
             }
+
+            Adw.ActionRow packet_wifi_row {
+                title: _("Faster Sending in Weak Spots");
+                subtitle: _("Let your phone join Packet's Wi-Fi once, from a code. Then a slow send can switch to it");
+                visible: false;
+
+                [suffix]
+                Button packet_wifi_button {
+                    label: _("Show Code");
+                    valign: center;
+                }
+            }
         }
 
         Adw.PreferencesGroup {

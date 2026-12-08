@@ -9,6 +9,7 @@ src/monitors.rs
 src/objects/mod.rs
 src/objects/receive_transfer.rs
 src/objects/send_transfer.rs
+src/packet_wifi.rs
 src/plugins.rs
 src/tray.rs
 src/utils/toast.rs
