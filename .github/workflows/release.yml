@@ -66,6 +66,11 @@ jobs:
       options: --privileged
     steps:
       - uses: actions/checkout@v6
+      # When Flathub has a newer GNOME SDK than the image, updating it in
+      # place fails ("Invalid cross-device link") and the build crashes.
+      # Remove the image's copy: the build then installs the current one.
+      - name: Remove the image's GNOME runtime
+        run: flatpak --system uninstall -y --noninteractive org.gnome.Sdk//50 org.gnome.Platform//50 || true
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: Packet-x86_64.flatpak
