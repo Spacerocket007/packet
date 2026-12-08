@@ -2827,6 +2827,7 @@ impl Window {
             dialog_open,
             status: status.clone(),
             code_box,
+            on_wifi: false,
             on_abort,
         }));
         self.present_dialog(&dialog);
@@ -2981,10 +2982,9 @@ impl Window {
                     self,
                     move || {
                         let faster = this.imp().faster.borrow();
-                        if let Some(f) = faster
-                            .as_ref()
-                            .filter(|f| f.session == session && f.phase == Phase::Waiting)
-                        {
+                        if let Some(f) = faster.as_ref().filter(|f| {
+                            f.session == session && f.phase == Phase::Waiting && !f.on_wifi
+                        }) {
                             f.code_box.set_visible(true);
                             f.status.set_label(&gettext("Waiting for your phone…"));
                         }
@@ -3012,6 +3012,62 @@ impl Window {
                 }
             ),
         );
+        // The hotspot itself sees the phone join, whether or not its Quick
+        // Share answers on the network yet (sending needs that, the setup
+        // doesn't).
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            loop {
+                glib::timeout_future_seconds(1).await;
+                let stations = {
+                    let imp = this.imp();
+                    let waiting = imp.faster.borrow().as_ref().is_some_and(|f| {
+                        f.session == session && f.phase == Phase::Waiting && !f.on_wifi
+                    });
+                    if !waiting {
+                        return;
+                    }
+                    match imp.packet_wifi.borrow().as_ref() {
+                        Some(wifi) => wifi.stations(),
+                        None => return,
+                    }
+                };
+                let stations = tokio_runtime().spawn(stations).await.unwrap_or_default();
+                if !stations.is_empty() {
+                    tracing::info!(?stations, "A phone is on Packet's Wi-Fi");
+                    this.faster_phone_on_wifi(session);
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The hotspot saw a phone join Packet's Wi-Fi: enough for the setup.
+    /// A send waits on for the phone to answer there.
+    fn faster_phone_on_wifi(&self, session: u64) {
+        use crate::packet_wifi::Phase;
+        let imp = self.imp();
+        let mut faster = imp.faster.borrow_mut();
+        let Some(f) = faster
+            .as_mut()
+            .filter(|f| f.session == session && f.phase == Phase::Waiting)
+        else {
+            return;
+        };
+        f.on_wifi = true;
+        _ = imp.settings.set_boolean("packet-wifi-set-up", true);
+        f.code_box.set_visible(false);
+        if f.target.is_none() {
+            f.phase = Phase::Joined;
+            f.status.set_label(&gettext(
+                "Your phone joined Packet's Wi-Fi. When a send is slow, it can switch to it.",
+            ));
+            f.dialog.set_response_label("close", &gettext("Done"));
+        } else {
+            f.status.set_label(&gettext(
+                "Your phone is on Packet's Wi-Fi. Waiting for it to answer…",
+            ));
+        }
     }
 
     /// A device found while looking on Packet's own Wi-Fi: the phone that
@@ -3039,13 +3095,13 @@ impl Window {
             return true;
         };
         let name = ei.name.clone().unwrap_or_default();
-        tracing::info!(name = %name, ip = %ip, "A phone joined Packet's Wi-Fi");
+        tracing::info!(name = %name, ip = %ip, "A phone answers on Packet's Wi-Fi");
+        crate::packet_wifi::remember_phone(&imp.settings, &name);
         let target = {
             let mut faster = imp.faster.borrow_mut();
             let Some(f) = faster.as_mut().filter(|f| f.phase == Phase::Waiting) else {
                 return true;
             };
-            crate::packet_wifi::remember_phone(&imp.settings, &name);
             match f.target.clone() {
                 Some(t) => {
                     f.phase = Phase::Sending;

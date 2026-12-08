@@ -52,6 +52,10 @@
       <default>''</default>
       <summary>The password of Packet's own Wi-Fi (made once, then kept)</summary>
     </key>
+    <key name="packet-wifi-set-up" type="b">
+      <default>false</default>
+      <summary>A phone joined Packet's own Wi-Fi before (from the setup or a slow send)</summary>
+    </key>
     <key name="packet-wifi-phones" type="as">
       <default>[]</default>
       <summary>Phones that joined Packet's own Wi-Fi before</summary>

@@ -52,6 +52,8 @@ pub struct Faster {
     pub dialog_open: std::rc::Rc<std::cell::Cell<bool>>,
     pub status: gtk::Label,
     pub code_box: gtk::Box,
+    /// The hotspot saw a phone join (it may not answer yet).
+    pub on_wifi: bool,
     /// Called when it ends without the send going over Packet's Wi-Fi.
     pub on_abort: Option<Box<dyn FnOnce()>>,
 }
@@ -98,11 +100,13 @@ fn random_alnum(n: usize) -> String {
 }
 
 /// The phone joined Packet's Wi-Fi before (so it may join again by itself).
+/// A join the hotspot saw counts too: it can't tell which phone it was.
 pub fn knows_phone(settings: &gio::Settings, name: &str) -> bool {
-    settings
-        .strv("packet-wifi-phones")
-        .iter()
-        .any(|n| n.as_str() == name)
+    settings.boolean("packet-wifi-set-up")
+        || settings
+            .strv("packet-wifi-phones")
+            .iter()
+            .any(|n| n.as_str() == name)
 }
 
 pub fn remember_phone(settings: &gio::Settings, name: &str) {
