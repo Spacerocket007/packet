@@ -2832,6 +2832,8 @@ impl Window {
             status: status.clone(),
             code_box,
             on_wifi: false,
+            joined: None,
+            lan_addr: None,
             on_abort,
         }));
         self.present_dialog(&dialog);
@@ -3051,8 +3053,8 @@ impl Window {
     /// it becomes its main one (about 8 s measured): wait for that, then the
     /// setup is done, or the send starts again, over Bluetooth, asking the
     /// phone to move it onto Packet's Wi-Fi. (A phone takes connections on
-    /// the network itself only while Quick Share is open on it; if it does,
-    /// the send goes there right away instead.)
+    /// the network itself only while Quick Share is open on it; if it
+    /// answered there, the send goes there instead.)
     fn faster_phone_on_wifi(&self, session: u64) {
         use crate::packet_wifi::Phase;
         let imp = self.imp();
@@ -3065,6 +3067,7 @@ impl Window {
                 return;
             };
             f.on_wifi = true;
+            f.joined = Some(std::time::Instant::now());
             _ = imp.settings.set_boolean("packet-wifi-set-up", true);
             f.code_box.set_visible(false);
             f.status.set_markup(&if f.target.is_none() {
@@ -3074,7 +3077,7 @@ impl Window {
             });
         }
         glib::timeout_add_seconds_local_once(
-            10,
+            crate::packet_wifi::SETTLE_SECS,
             clone!(
                 #[weak(rename_to = this)]
                 self,
@@ -3106,18 +3109,26 @@ impl Window {
                 }
                 Some(t) => {
                     f.phase = Phase::Sending;
-                    Some((t, f.dialog.clone(), f.dialog_open.get()))
+                    Some((t, f.dialog.clone(), f.dialog_open.get(), f.lan_addr.clone()))
                 }
             }
         };
-        if let Some((t, dialog, open)) = target {
-            tracing::info!(
-                "The phone settled on Packet's Wi-Fi, sending over Bluetooth to move there"
-            );
+        if let Some((t, dialog, open, lan_addr)) = target {
             if open {
                 let _ = dialog.close();
             }
-            let addr = t.id.clone();
+            let addr = match lan_addr {
+                Some(addr) => {
+                    tracing::info!("The phone settled on Packet's Wi-Fi, sending there");
+                    addr
+                }
+                None => {
+                    tracing::info!(
+                        "The phone settled on Packet's Wi-Fi, sending over Bluetooth to move there"
+                    );
+                    t.id.clone()
+                }
+            };
             self.faster_send(t, addr);
         }
     }
@@ -3141,6 +3152,12 @@ impl Window {
         }
         imp.packet_wifi_ids.borrow_mut().insert(ei.id.clone());
         if ei.present == Some(false) {
+            // Gone from there (for now): don't send there when it settles.
+            if let Some(f) = imp.faster.borrow_mut().as_mut() {
+                if f.phase == Phase::Waiting {
+                    f.lan_addr = None;
+                }
+            }
             return true;
         }
         let (Some(ip), Some(port)) = (ei.ip.clone(), ei.port.clone()) else {
@@ -3149,6 +3166,10 @@ impl Window {
         let name = ei.name.clone().unwrap_or_default();
         tracing::info!(name = %name, ip = %ip, "A phone answers on Packet's Wi-Fi");
         crate::packet_wifi::remember_phone(&imp.settings, &name);
+        // Answered before Packet's Wi-Fi is the phone's main network: the
+        // send waits until then (it would stay slow), see the session's
+        // `joined`. Not seen joining yet: it joined just now.
+        let mut joined_now = None;
         let target = {
             let mut faster = imp.faster.borrow_mut();
             let Some(f) = faster.as_mut().filter(|f| f.phase == Phase::Waiting) else {
@@ -3156,8 +3177,23 @@ impl Window {
             };
             match f.target.clone() {
                 Some(t) => {
-                    f.phase = Phase::Sending;
-                    Some((t, f.dialog.clone(), f.dialog_open.get()))
+                    let settled = f.joined.is_some_and(|j| {
+                        j.elapsed()
+                            >= std::time::Duration::from_secs(
+                                crate::packet_wifi::SETTLE_SECS.into(),
+                            )
+                    });
+                    if settled {
+                        f.phase = Phase::Sending;
+                        Some((t, f.dialog.clone(), f.dialog_open.get()))
+                    } else {
+                        tracing::info!("Sending there once the phone has settled on it");
+                        f.lan_addr = Some(format!("{ip}:{port}"));
+                        if !f.on_wifi {
+                            joined_now = Some(f.session);
+                        }
+                        None
+                    }
                 }
                 None => {
                     f.phase = Phase::Joined;
@@ -3171,6 +3207,9 @@ impl Window {
                 }
             }
         };
+        if let Some(session) = joined_now {
+            self.faster_phone_on_wifi(session);
+        }
         if let Some((t, dialog, open)) = target {
             if open {
                 let _ = dialog.close();

@@ -54,9 +54,18 @@ pub struct Faster {
     pub code_box: gtk::Box,
     /// The hotspot saw a phone join (it may not answer yet).
     pub on_wifi: bool,
+    /// When it joined: a connection the phone takes in before Packet's Wi-Fi
+    /// is its main network (about 8 s after joining) stays slow throughout.
+    pub joined: Option<std::time::Instant>,
+    /// Where the phone answered on Packet's Wi-Fi before that: the send goes
+    /// there once the phone has settled.
+    pub lan_addr: Option<String>,
     /// Called when it ends without the send going over Packet's Wi-Fi.
     pub on_abort: Option<Box<dyn FnOnce()>>,
 }
+
+/// How long a phone needs on Packet's Wi-Fi before it is its main network.
+pub const SETTLE_SECS: u32 = 10;
 
 /// Packet's Wi-Fi name and password: made once, then always the same, so a
 /// phone that joined once knows it.
