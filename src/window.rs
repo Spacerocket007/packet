@@ -2530,8 +2530,8 @@ impl Window {
                             off auto-reconnect for it), then press Send at Full Speed. \
                             Packet doesn't need Wi-Fi to send."
                         ),
-                        ssid,
-                        ssid
+                        &ssid,
+                        &ssid
                     )
                     .unwrap_or_default(),
                 )
