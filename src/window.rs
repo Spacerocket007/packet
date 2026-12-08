@@ -2524,12 +2524,10 @@ impl Window {
                     formatx!(
                         gettext(
                             "The Wi-Fi here (“{}”) uses a channel shared with radar. If \
-                            your phone is connected to a Wi-Fi here, it isn't allowed to start \
-                            a direct connection on that channel, so the file would travel \
-                            slowly.\n\n\
-                            For full speed, first disconnect your phone from its Wi-Fi (and \
-                            turn off auto-reconnect for it), then press Send at Full Speed. \
-                            Packet doesn't need Wi-Fi to send."
+                            your phone is on a Wi-Fi here, it can't make a direct connection \
+                            on that channel, so sending would be slow.\n\n\
+                            For full speed, turn off auto-reconnect for your phone's Wi-Fi, \
+                            then press Send at Full Speed. Packet works without Wi-Fi."
                         ),
                         &ssid
                     )
@@ -2618,11 +2616,10 @@ impl Window {
         let dialog = adw::AlertDialog::builder()
             .heading(gettext("Sending Slowly"))
             .body(gettext(
-                "Your phone is probably connected to a Wi-Fi that uses a channel shared \
-                with radar. Phones aren't allowed to start a direct connection there, \
-                so the file travels slowly.\n\n\
-                For full speed, disconnect your phone from that Wi-Fi before your next \
-                send. Packet doesn't need Wi-Fi to send.",
+                "Your phone is probably on a Wi-Fi that uses a channel shared with \
+                radar. It can't make a direct connection there, so sending is slow.\n\n\
+                For full speed next time, turn off auto-reconnect for your phone's \
+                Wi-Fi before you send. Packet works without Wi-Fi.",
             ))
             .default_response("ok")
             .close_response("ok")
