@@ -2526,8 +2526,9 @@ impl Window {
                             "The Wi-Fi here (“{}”) uses a channel shared with radar. If \
                             your phone is on a Wi-Fi here, it can't make a direct connection \
                             on that channel, so sending would be slow.\n\n\
-                            For full speed, turn off auto-reconnect for your phone's Wi-Fi, \
-                            then press Send at Full Speed. Packet works without Wi-Fi."
+                            For full speed, turn off auto-reconnect for your phone's Wi-Fi \
+                            (it can stay connected), then press Send at Full Speed. Packet \
+                            works without Wi-Fi."
                         ),
                         &ssid
                     )
@@ -2619,7 +2620,8 @@ impl Window {
                 "Your phone is probably on a Wi-Fi that uses a channel shared with \
                 radar. It can't make a direct connection there, so sending is slow.\n\n\
                 For full speed next time, turn off auto-reconnect for your phone's \
-                Wi-Fi before you send. Packet works without Wi-Fi.",
+                Wi-Fi before you send (it can stay connected). Packet works without \
+                Wi-Fi.",
             ))
             .default_response("ok")
             .close_response("ok")
