@@ -2618,7 +2618,7 @@ impl Window {
     }
 
     /// A send on direct Wi-Fi that runs far below normal speed: the library
-    /// works out why and how long it takes (`rqs_lib::SlowSend`, 5 s into the
+    /// works out why and how long it takes (`rqs_lib::SlowSend`, 10 s into the
     /// send), and Packet explains it, once per send, offering "Make it
     /// faster" (Packet's own Wi-Fi). A slow send still goes through.
     fn watch_send_speed(&self, id: &str, msg: &rqs_lib::channel::MessageClient) {
@@ -2890,6 +2890,7 @@ impl Window {
             match started {
                 Ok(Ok(wifi)) if current => {
                     tracing::info!(gateway = %wifi.gateway(), "Packet's Wi-Fi is up");
+                    imp.packet_wifi_ids.borrow_mut().clear();
                     let old = imp.packet_wifi.replace(Some(wifi));
                     if let Some(old) = old {
                         _ = tokio_runtime().spawn_blocking(move || drop(old));
@@ -3019,13 +3020,14 @@ impl Window {
     fn faster_on_endpoint(&self, ei: &rqs_lib::EndpointInfo) -> bool {
         use crate::packet_wifi::Phase;
         let imp = self.imp();
-        if imp.packet_wifi_ids.borrow().contains(&ei.id) {
-            return true;
-        }
-        let ours = match (ei.ip.as_deref(), imp.packet_wifi.borrow().as_ref()) {
-            (Some(ip), Some(wifi)) => wifi.has_address(ip),
-            _ => false,
-        };
+        // On Packet's Wi-Fi now, or seen there before (an update or a goodbye
+        // may come without an address). Seen before doesn't mean handled: it
+        // may have joined an earlier time. Only a wait for it acts on it.
+        let ours = imp.packet_wifi_ids.borrow().contains(&ei.id)
+            || match (ei.ip.as_deref(), imp.packet_wifi.borrow().as_ref()) {
+                (Some(ip), Some(wifi)) => wifi.has_address(ip),
+                _ => false,
+            };
         if !ours {
             return false;
         }
