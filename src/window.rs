@@ -3042,31 +3042,79 @@ impl Window {
         });
     }
 
-    /// The hotspot saw a phone join Packet's Wi-Fi: enough for the setup.
-    /// A send waits on for the phone to answer there.
+    /// The hotspot saw a phone join Packet's Wi-Fi. The phone still checks
+    /// the network for a few seconds ("connected without internet") before
+    /// it becomes its main one (about 8 s measured): wait for that, then the
+    /// setup is done, or the send starts again, over Bluetooth, asking the
+    /// phone to move it onto Packet's Wi-Fi. (A phone takes connections on
+    /// the network itself only while Quick Share is open on it; if it does,
+    /// the send goes there right away instead.)
     fn faster_phone_on_wifi(&self, session: u64) {
         use crate::packet_wifi::Phase;
         let imp = self.imp();
-        let mut faster = imp.faster.borrow_mut();
-        let Some(f) = faster
-            .as_mut()
-            .filter(|f| f.session == session && f.phase == Phase::Waiting)
-        else {
-            return;
+        {
+            let mut faster = imp.faster.borrow_mut();
+            let Some(f) = faster
+                .as_mut()
+                .filter(|f| f.session == session && f.phase == Phase::Waiting)
+            else {
+                return;
+            };
+            f.on_wifi = true;
+            _ = imp.settings.set_boolean("packet-wifi-set-up", true);
+            f.code_box.set_visible(false);
+            f.status.set_markup(&if f.target.is_none() {
+                gettext("Your phone is joining Packet's Wi-Fi… If it asks, choose <b>Always</b>.")
+            } else {
+                gettext("Your phone is joining Packet's Wi-Fi…")
+            });
+        }
+        glib::timeout_add_seconds_local_once(
+            10,
+            clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || this.faster_phone_settled(session)
+            ),
+        );
+    }
+
+    fn faster_phone_settled(&self, session: u64) {
+        use crate::packet_wifi::Phase;
+        let imp = self.imp();
+        let target = {
+            let mut faster = imp.faster.borrow_mut();
+            let Some(f) = faster
+                .as_mut()
+                .filter(|f| f.session == session && f.phase == Phase::Waiting)
+            else {
+                return;
+            };
+            match f.target.clone() {
+                None => {
+                    f.phase = Phase::Joined;
+                    f.status.set_label(&gettext(
+                        "Your phone joined Packet's Wi-Fi. When a send is slow, it can switch \
+                        to it.",
+                    ));
+                    f.dialog.set_response_label("close", &gettext("Done"));
+                    None
+                }
+                Some(t) => {
+                    f.phase = Phase::Sending;
+                    Some((t, f.dialog.clone(), f.dialog_open.get()))
+                }
+            }
         };
-        f.on_wifi = true;
-        _ = imp.settings.set_boolean("packet-wifi-set-up", true);
-        f.code_box.set_visible(false);
-        if f.target.is_none() {
-            f.phase = Phase::Joined;
-            f.status.set_label(&gettext(
-                "Your phone joined Packet's Wi-Fi. When a send is slow, it can switch to it.",
-            ));
-            f.dialog.set_response_label("close", &gettext("Done"));
-        } else {
-            f.status.set_label(&gettext(
-                "Your phone is on Packet's Wi-Fi. Waiting for it to answer…",
-            ));
+        if let Some((t, dialog, open)) = target {
+            tracing::info!(
+                "The phone settled on Packet's Wi-Fi, sending over Bluetooth to move there"
+            );
+            if open {
+                dialog.force_close();
+            }
+            let addr = t.id.clone();
+            self.faster_send(t, addr);
         }
     }
 
