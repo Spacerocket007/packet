@@ -12,7 +12,7 @@ use crate::config;
 const HELPER: &str = "/usr/local/libexec/packet-hotspot";
 /// Bumped with every change to build-aux/hotspot/packet-hotspot, so an older
 /// installed helper counts as not set up and the setup is offered again.
-const HELPER_VERSION: u32 = 3;
+const HELPER_VERSION: u32 = 4;
 const POLICY: &str = "/usr/share/polkit-1/actions/io.github.spacerocket007.Packet.hotspot.policy";
 
 fn in_flatpak() -> bool {

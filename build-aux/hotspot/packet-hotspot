@@ -1,5 +1,5 @@
 #!/bin/bash
-# helper-version: 3
+# helper-version: 4
 # packet-hotspot: a Wi-Fi hotspot for Packet's fast transfers, on a second
 # virtual interface (pkt0) so the normal Wi-Fi connection stays up.
 #
@@ -44,10 +44,12 @@ stop() {
         ip link set "$w" up 2>/dev/null
         # "disconnect" turned autoconnect off for the device: turn it back on.
         nmcli device set "$w" autoconnect yes >/dev/null 2>&1
-        # Keep asking NetworkManager to reconnect until it does (it ignores
-        # the request while the device is still coming back). Run it as a
+        # NetworkManager reconnects by itself now. As a backup, ask it to
+        # whenever the device sits disconnected, but never while it is
+        # connecting: a new request restarts the connection from scratch.
+        # (No shell variables in it: systemd would expand them.) Run it as a
         # separate systemd job so it outlives this script.
-        retry="for i in \$(seq 1 30); do nmcli -t -f DEVICE,STATE device | grep -q '^$w:connected' && exit 0; nmcli --wait 5 device connect $w >/dev/null 2>&1 && exit 0; sleep 1; done"
+        retry="for i in \$(seq 1 90); do case \"\$(nmcli -t -f DEVICE,STATE device | grep '^$w:' | cut -d: -f2)\" in connected*) exit 0 ;; disconnected) sleep 1; nmcli -t -f DEVICE,STATE device | grep -qx '$w:disconnected' && nmcli --wait 0 device connect $w >/dev/null 2>&1 ;; esac; sleep 1; done"
         systemd-run --quiet --no-block --collect --unit="packet-wifi-reconnect-$$" sh -c "$retry" 2>/dev/null \
             || nmcli --wait 0 device connect "$w" >/dev/null 2>&1
         rm -f "$RUN/reconnect"
