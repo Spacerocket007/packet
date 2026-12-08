@@ -2632,7 +2632,7 @@ impl Window {
             // Ended (or stopped for Packet's Wi-Fi): its message goes too.
             let open = imp.slow_dialogs.borrow_mut().remove(id);
             if let Some(dialog) = open {
-                dialog.force_close();
+                let _ = dialog.close();
             }
             return;
         }
@@ -3115,7 +3115,7 @@ impl Window {
                 "The phone settled on Packet's Wi-Fi, sending over Bluetooth to move there"
             );
             if open {
-                dialog.force_close();
+                let _ = dialog.close();
             }
             let addr = t.id.clone();
             self.faster_send(t, addr);
@@ -3173,7 +3173,7 @@ impl Window {
         };
         if let Some((t, dialog, open)) = target {
             if open {
-                dialog.force_close();
+                let _ = dialog.close();
             }
             self.faster_send(t, format!("{ip}:{port}"));
         }
@@ -3255,8 +3255,12 @@ impl Window {
             _ = tokio_runtime().spawn_blocking(move || drop(wifi));
         }
         rqs_lib::set_look_on_packet_wifi(false);
+        // close(), not force_close(): shown without the window (from the
+        // panel) the message has a window of its own, and force_close()
+        // leaves the message pointing at that window after it's gone; Packet
+        // crashed in GTK when it let go of the message later.
         if f.dialog_open.get() {
-            f.dialog.force_close();
+            let _ = f.dialog.close();
         }
         if f.phase != Phase::Sending {
             if let Some(on_abort) = f.on_abort {
