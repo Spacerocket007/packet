@@ -47,6 +47,32 @@ fn main() -> glib::ExitCode {
     if let Some(parent) = log_path.parent() {
         _ = fs_err::create_dir_all(parent);
     }
+    // A panic aborts Packet (it happens inside GTK), and the last lines
+    // still on their way to the log are lost with it: write the panic to
+    // the log file right away, so a crash says where it happened.
+    let panic_log = log_path.clone();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let when = glib::DateTime::now_utc()
+            .ok()
+            .and_then(|t| t.format_iso8601().ok())
+            .map(|t| t.to_string())
+            .unwrap_or_default();
+        let thread = std::thread::current();
+        let line = format!(
+            "{when} PANIC in thread {}: {info}\n",
+            thread.name().unwrap_or("unnamed")
+        );
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&panic_log)
+        {
+            let _ = f.write_all(line.as_bytes());
+        }
+        default_hook(info);
+    }));
     let log_writer = rolling_file::BasicRollingFileAppender::new(
         log_path,
         rolling_file::RollingConditionBasic::new().max_size(constants::MAX_LOG_FILE_SIZE),

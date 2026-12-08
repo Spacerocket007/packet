@@ -315,6 +315,10 @@ mod imp {
             obj.setup_ui();
             obj.setup_connection_monitors();
             obj.setup_notification_actions_monitor();
+            // A crash in an earlier run can leave Packet's Wi-Fi on (the
+            // computer's own Wi-Fi paused) or the computer on a phone's
+            // network: undo that first.
+            tokio_runtime().spawn(rqs_lib::hdl::clean_up_previous_run());
             obj.setup_rqs_service();
             obj.request_background_at_start();
             obj.setup_dbus_api();
@@ -3244,6 +3248,13 @@ impl Window {
         let Some(f) = imp.faster.borrow_mut().take() else {
             return;
         };
+        // First of all: the computer gets its own Wi-Fi back.
+        let wifi = imp.packet_wifi.borrow_mut().take();
+        if let Some(wifi) = wifi {
+            tracing::info!("Stopping Packet's Wi-Fi");
+            _ = tokio_runtime().spawn_blocking(move || drop(wifi));
+        }
+        rqs_lib::set_look_on_packet_wifi(false);
         if f.dialog_open.get() {
             f.dialog.force_close();
         }
@@ -3252,12 +3263,6 @@ impl Window {
                 on_abort();
             }
         }
-        let wifi = imp.packet_wifi.borrow_mut().take();
-        if let Some(wifi) = wifi {
-            tracing::info!("Stopping Packet's Wi-Fi");
-            _ = tokio_runtime().spawn_blocking(move || drop(wifi));
-        }
-        rqs_lib::set_look_on_packet_wifi(false);
         if imp.is_mdns_discovery_on.get() {
             self.start_mdns_discovery(Some(true));
         }
