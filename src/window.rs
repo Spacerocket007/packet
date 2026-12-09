@@ -1550,7 +1550,8 @@ impl Window {
         {
             let mut nearby = imp.nearby.borrow_mut();
             nearby.retain(|it| it.id != info.id);
-            if info.present.unwrap_or(true) {
+            // No `present` is how a device that left is announced.
+            if info.present.is_some() {
                 nearby.insert(0, info);
             }
         }
