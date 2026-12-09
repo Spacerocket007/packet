@@ -3152,8 +3152,9 @@ impl Window {
             return false;
         }
         imp.packet_wifi_ids.borrow_mut().insert(ei.id.clone());
-        if ei.present == Some(false) {
-            // Gone from there (for now): don't send there when it settles.
+        if ei.present.is_none() {
+            // Gone from there (for now; no `present` is how a device that
+            // left is announced): don't send there when it settles.
             if let Some(f) = imp.faster.borrow_mut().as_mut() {
                 if f.phase == Phase::Waiting {
                     f.lan_addr = None;
@@ -5330,7 +5331,7 @@ impl Window {
                             }
                             imp.obj()
                                 .update_nearby(objects::EndpointInfo(endpoint_info.clone()));
-                            if endpoint_info.present != Some(false) {
+                            if endpoint_info.present.is_some() {
                                 imp.obj().phone_seen_again(&endpoint_info.id);
                             }
 
