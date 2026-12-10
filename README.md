@@ -27,6 +27,8 @@ Open Packet with the phone unlocked and its Quick Share visibility set to *Every
 
 While a send gets going, the device card says what is happening: connecting over Bluetooth, waiting for you to accept, setting up the direct Wi-Fi connection, then the time left.
 
+If a send runs slowly, for example while the phone has a weak mobile signal, Packet says why and offers **Make it faster**: it starts its own Wi-Fi for the transfer. Scan its QR code with the phone once; after that the phone joins it by itself. This needs the setup under [Requirements](#requirements). Make it faster is optional: Packet offers it only when a send is slow. Why weak mobile data slows down a direct Wi-Fi link: [docs/slow-sends-on-mobile-data.md](docs/slow-sends-on-mobile-data.md). So far I could only confirm this on my Galaxy S23; please [share how sends to your phone go](docs/slow-sends-on-mobile-data.md#other-phones-please-report), slow or not.
+
 ### In the COSMIC panel
 
 On the COSMIC desktop, Packet lives in the top panel. The applet starts Packet in the background when you log in (no separate auto-start), and its dropdown shows your visibility, the devices nearby and every request and send:

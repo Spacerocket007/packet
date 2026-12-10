@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <releases>
+  <release version="1.1.0" date="2026-12-10">
+    <description translatable="no">
+      <p>Why I added Make it faster: while my phone's internet connection is weak mobile data (2G), it takes in files slowly even over a fast direct Wi-Fi link, because it sizes its receive buffer for the mobile network, not for the Wi-Fi. Sends then run at about 4 to 8 MB/s instead of 56 to 72 MB/s. On Packet's own Wi-Fi the phone switches to Wi-Fi buffers after a few seconds, and the send runs at full speed. Details: https://github.com/Spacerocket007/packet/blob/main/docs/slow-sends-on-mobile-data.md</p>
+      <p>So far I could only confirm this on my Galaxy S23. Whether your sends are slow or not, please share your phone model, Android version and speeds in an issue (https://github.com/Spacerocket007/packet/issues), so I can tell whether other phones do the same.</p>
+      <p>Until then, I'm keeping Make it faster. It is optional: Packet offers it only when a send is slow, and other sends work as before.</p>
+      <ul>
+        <li>Slow sends to a phone: Packet says why in plain words and offers Make it faster. It starts Packet's own Wi-Fi for the transfer: the phone joins it once by scanning a QR code, and by itself after that. The send then continues at full speed (56 to 72 MB/s measured). Big sends from a phone on a radar-channel Wi-Fi get the offer right away. This replaces the question before sending and the 2.4 GHz option.</li>
+        <li>Packet's helper was updated. If you set up receiving without a shared network before, press Set Up once more under Preferences → Without a Shared Network; Make it faster needs the new helper.</li>
+        <li>After a transfer, the laptop reconnects to its usual Wi-Fi even if that network was briefly gone. If Packet was closed unexpectedly, the next start removes what it left behind.</li>
+        <li>Fixed a crash after a send started from the COSMIC panel.</li>
+        <li>A device that left no longer stays under Nearby as "Unknown device".</li>
+        <li>The laptop finds the phone again faster after the phone changes its Bluetooth address, and joins the phone's direct Wi-Fi faster.</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.0.3" date="2026-12-07">
     <description translatable="no">
       <ul>
