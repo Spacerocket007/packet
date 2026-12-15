@@ -83,6 +83,8 @@ The panel icon builds from the source with `cosmic-applet/install.sh` (needs Rus
 
 Without that setup, files from the phone come over Bluetooth only, which is slow.
 
+On Ubuntu, if the log says `failed to open pidfile /run/packet-hotspot/dnsmasq.pid: Permission denied`, update Packet and run *Set Up* again under *Preferences → Without a Shared Network*. The updated helper uses a path allowed by AppArmor.
+
 If you turn off *Direct Connection* in Preferences, Packet works only with phones on your Wi-Fi network, like the original app.
 
 [upstream]: https://github.com/nozwock/packet
