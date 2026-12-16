@@ -1,5 +1,5 @@
 #!/bin/bash
-# helper-version: 4
+# helper-version: 5
 # packet-hotspot: a Wi-Fi hotspot for Packet's fast transfers, on a second
 # virtual interface (pkt0) so the normal Wi-Fi connection stays up.
 #
@@ -17,6 +17,8 @@
 set -u
 IF=pkt0
 RUN=/run/packet-hotspot
+# Ubuntu's dnsmasq AppArmor profile allows /run/*dnsmasq*.pid, not files in $RUN.
+DNSMASQ_PID=/run/packet-hotspot-dnsmasq.pid
 GW=10.42.99.1
 
 main_wifi() {
@@ -29,10 +31,11 @@ main_wifi() {
 stop() {
     # Also catch a hostapd/dnsmasq whose pid file got lost.
     pkill -f "hostapd .*$RUN/hostapd.conf" 2>/dev/null
-    pkill -f "dnsmasq .*$RUN/dnsmasq.pid" 2>/dev/null
-    for p in hostapd dnsmasq; do
-        [ -f "$RUN/$p.pid" ] && kill "$(cat "$RUN/$p.pid")" 2>/dev/null
-        rm -f "$RUN/$p.pid"
+    # Also clean up a hotspot started by an older helper.
+    pkill -f "dnsmasq .*--pid-file=($DNSMASQ_PID|$RUN/dnsmasq.pid)$" 2>/dev/null
+    for pidfile in "$RUN/hostapd.pid" "$DNSMASQ_PID" "$RUN/dnsmasq.pid"; do
+        [ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null
+        rm -f "$pidfile"
     done
     # Remove the virtual interface too, so it only exists (and only shows
     # up in network menus) during a transfer.
@@ -154,7 +157,7 @@ start)
 
     ip addr add "$GW/24" dev "$IF"
     dnsmasq --interface="$IF" --bind-interfaces --except-interface=lo --port=0 --no-resolv \
-        --dhcp-range=10.42.99.10,10.42.99.50,1h --pid-file="$RUN/dnsmasq.pid" || { stop; exit 1; }
+        --dhcp-range=10.42.99.10,10.42.99.50,1h --pid-file="$DNSMASQ_PID" || { stop; exit 1; }
     width=$(iw dev "$IF" info | sed -n 's/.*width: \([0-9]*\) MHz.*/\1/p')
     echo "iface=$IF freq=$f width=${width:-?} gateway=$GW"
     ;;
