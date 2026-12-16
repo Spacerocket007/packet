@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <releases>
+  <release version="1.1.1" date="2026-12-16">
+    <description translatable="no">
+      <ul>
+        <li>Fixed Make it faster and receiving without a shared network on Ubuntu: AppArmor blocked the hotspot's DHCP service from starting, so the transfer stayed on Bluetooth. Thanks to timrichardson for finding and fixing this.</li>
+        <li>The helper was updated again. If you set up receiving without a shared network before, press Set Up once more under Preferences → Without a Shared Network.</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.1.0" date="2026-12-10">
     <description translatable="no">
       <p>Why I added Make it faster: while my phone's internet connection is weak mobile data (2G), it takes in files slowly even over a fast direct Wi-Fi link, because it sizes its receive buffer for the mobile network, not for the Wi-Fi. Sends then run at about 4 to 8 MB/s instead of 56 to 72 MB/s. On Packet's own Wi-Fi the phone switches to Wi-Fi buffers after a few seconds, and the send runs at full speed. Details are in docs/slow-sends-on-mobile-data.md in Packet's repository on GitHub.</p>
